@@ -323,8 +323,77 @@ object TvIrPresets {
             protocol = IrProtocol.NEC_EXT_38K,
             address = 0x00FF,
             codes = GENERIC_NEC_MAP_C
+        ),
+        TvIrProfile(
+            id = "koryo_k32_bf00",
+            brand = "Koryo / Generic LED",
+            name = "Koryo K32 / KLE32 (NEC 0xBF00, Pwr 0x12)",
+            protocol = IrProtocol.NEC_EXT_38K,
+            address = 0xBF00,
+            codes = GENERIC_NEC_MAP_A
+        ),
+        TvIrProfile(
+            id = "koryo_k32_04fb",
+            brand = "Koryo / Generic LED",
+            name = "Koryo K32 / LED32 (NEC 0x04FB, Pwr 0x08)",
+            protocol = IrProtocol.NEC_EXT_38K,
+            address = 0x04FB,
+            codes = GENERIC_NEC_MAP_B
+        ),
+        TvIrProfile(
+            id = "koryo_k32_6e91",
+            brand = "Koryo / Generic LED",
+            name = "Koryo MStar / V56 (NEC 0x6E91, Pwr 0x12)",
+            protocol = IrProtocol.NEC_EXT_38K,
+            address = 0x6E91,
+            codes = GENERIC_NEC_MAP_A
+        ),
+        TvIrProfile(
+            id = "koryo_k32_c03f",
+            brand = "Koryo / Generic LED",
+            name = "Koryo Alternate (NEC 0xC03F, Pwr 0x08)",
+            protocol = IrProtocol.NEC_EXT_38K,
+            address = 0xC03F,
+            codes = GENERIC_NEC_MAP_B
+        ),
+        TvIrProfile(
+            id = "micromax_nec",
+            brand = "Micromax / Kodak",
+            name = "Micromax / Kodak LED (NEC 0x00, Pwr 0x12)",
+            protocol = IrProtocol.NEC_38K,
+            address = 0x00,
+            codes = GENERIC_NEC_MAP_A
+        ),
+        TvIrProfile(
+            id = "lloyd_nec",
+            brand = "Lloyd / Croma",
+            name = "Lloyd / Croma LED (NEC 0x08, Pwr 0x08)",
+            protocol = IrProtocol.NEC_38K,
+            address = 0x08,
+            codes = GENERIC_NEC_MAP_B
+        ),
+        TvIrProfile(
+            id = "panasonic_nec",
+            brand = "Panasonic / Sansui",
+            name = "Panasonic / Sansui (NEC 0x40, Pwr 0x40)",
+            protocol = IrProtocol.NEC_38K,
+            address = 0x40,
+            codes = GENERIC_NEC_MAP_B.toMutableMap().apply { put(TvButton.POWER, 0x40) }
+        ),
+        TvIrProfile(
+            id = "akai_tseries_nec",
+            brand = "Akai / T-Series",
+            name = "Akai / T-Series (NEC 0x02, Pwr 0x12)",
+            protocol = IrProtocol.NEC_38K,
+            address = 0x02,
+            codes = GENERIC_NEC_MAP_A
         )
     )
+
+    fun brands(): List<String> = presets.map { it.brand }.distinct()
+
+    fun profilesForBrand(brand: String): List<TvIrProfile> =
+        presets.filter { it.brand == brand }
 
     fun findById(id: String?): TvIrProfile =
         presets.firstOrNull { it.id == id } ?: presets.first()

@@ -1558,23 +1558,59 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     }
 
     private fun showIrProfileDialog() {
-        val presets = TvIrPresets.presets
-        val labels = Array(presets.size + 1) { index ->
-            if (index < presets.size) presets[index].name
-            else getString(R.string.btn_scan_ir_codes)
+        val brands = TvIrPresets.brands()
+        val labels = Array(brands.size + 1) { index ->
+            if (index < brands.size) {
+                val count = TvIrPresets.profilesForBrand(brands[index]).size
+                "${brands[index]} ($count ${if (count == 1) "model" else "models"})"
+            } else {
+                getString(R.string.btn_scan_ir_codes)
+            }
         }
-        val checked = presets.indexOfFirst { it.id == currentIrProfile.id }.coerceAtLeast(-1)
+        val checked = brands.indexOfFirst { it == currentIrProfile.brand }.coerceAtLeast(-1)
         AlertDialog.Builder(this)
-            .setTitle(R.string.dialog_ir_profile_title)
+            .setTitle("1. Select TV Brand")
             .setSingleChoiceItems(labels, checked) { dialog, which ->
                 dialog.dismiss()
-                if (which < presets.size) {
-                    applyProfileToActiveDevice(presets[which])
+                if (which < brands.size) {
+                    showBrandModelsDialog(brands[which])
                 } else {
                     showIrScannerDialog()
                 }
             }
             .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
+    }
+
+    private fun showBrandModelsDialog(brand: String) {
+        val models = TvIrPresets.profilesForBrand(brand)
+        val labels = models.map { it.name }.toTypedArray()
+        var selectedIndex = models.indexOfFirst { it.id == currentIrProfile.id }.coerceAtLeast(0)
+
+        AlertDialog.Builder(this)
+            .setTitle("2. $brand — Select Model")
+            .setSingleChoiceItems(labels, selectedIndex) { _, which ->
+                selectedIndex = which
+                // Immediately send Power pulse so the user can test the selected model live
+                if (hasIrEmitter) {
+                    models[which].codeFor(TvIrPresets.TvButton.POWER)?.let { transmitIrCode(it) }
+                }
+            }
+            .setPositiveButton("Save Model") { _, _ ->
+                val chosen = models[selectedIndex]
+                applyProfileToActiveDevice(chosen)
+                Toast.makeText(
+                    this,
+                    getString(R.string.toast_scan_saved_fmt, chosen.name, getActiveDevice().name),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            .setNeutralButton("Scan All Codes") { _, _ ->
+                showIrScannerDialog()
+            }
+            .setNegativeButton("← Brands") { _, _ ->
+                showIrProfileDialog()
+            }
             .show()
     }
 
