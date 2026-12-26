@@ -1,0 +1,6 @@
+{
+  "name": "Mi Control",
+  "description": "Dual-mode Infrared and Bluetooth HID remote control for Mi TV with Air Mouse touchpad and customizable themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

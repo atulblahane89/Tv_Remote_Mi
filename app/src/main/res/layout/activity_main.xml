@@ -1,0 +1,412 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/rootFrame"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    tools:ignore="MergeRootFrame">
+
+    <LinearLayout
+        android:id="@+id/rootContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/bg_light"
+        android:orientation="vertical">
+
+        <!-- Main Content Panels -->
+        <FrameLayout
+            android:id="@+id/contentContainer"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <!-- 1. REMOTE PANEL (Minimalist Layout, No IR/BT Toggle Pill) -->
+            <ScrollView
+                android:id="@+id/panelRemote"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:scrollbars="none"
+                android:visibility="visible">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="24dp"
+                    android:paddingTop="10dp"
+                    android:paddingBottom="20dp">
+
+                    <!-- Remote Header: Centered Status Dot + Device Name, Top-Right Circular Power -->
+                    <FrameLayout
+                        android:id="@+id/remoteHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="52dp">
+
+                        <LinearLayout
+                            android:id="@+id/remoteStatusPill"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:layout_gravity="center"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="14dp">
+
+                            <View
+                                android:id="@+id/statusDot"
+                                android:layout_width="8dp"
+                                android:layout_height="8dp"
+                                android:layout_marginEnd="8dp"
+                                android:background="@drawable/bg_status_dot" />
+
+                            <TextView
+                                android:id="@+id/tvActiveDeviceName"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:fontFamily="sans-serif-medium"
+                                android:maxLines="1"
+                                android:maxWidth="200dp"
+                                android:text="@string/default_device_name"
+                                android:textColor="@color/text_on_light_primary"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+
+                        <ImageButton
+                            android:id="@+id/btnPower"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="end|center_vertical"
+                            android:background="@drawable/btn_circle_dark"
+                            android:contentDescription="@string/cd_power"
+                            android:elevation="4dp"
+                            android:padding="13dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_power"
+                            app:tint="@color/power_red" />
+                    </FrameLayout>
+
+                    <!-- Upper-Center Wheel (Outer Ring Dot Markers + Center Analog Joystick) -->
+                    <FrameLayout
+                        android:id="@+id/dpadRing"
+                        android:layout_width="244dp"
+                        android:layout_height="244dp"
+                        android:layout_marginTop="20dp"
+                        android:layout_marginBottom="36dp"
+                        android:background="@drawable/bg_dpad_ring"
+                        android:elevation="6dp">
+
+                        <!-- Up Dot Touch Zone -->
+                        <ImageButton
+                            android:id="@+id/btnUp"
+                            android:layout_width="76dp"
+                            android:layout_height="50dp"
+                            android:layout_gravity="top|center_horizontal"
+                            android:background="@drawable/btn_dpad_dir"
+                            android:contentDescription="@string/cd_up"
+                            android:padding="22dp"
+                            android:scaleType="center"
+                            android:src="@drawable/ic_rim_dot" />
+
+                        <!-- Down Dot Touch Zone -->
+                        <ImageButton
+                            android:id="@+id/btnDown"
+                            android:layout_width="76dp"
+                            android:layout_height="50dp"
+                            android:layout_gravity="bottom|center_horizontal"
+                            android:background="@drawable/btn_dpad_dir"
+                            android:contentDescription="@string/cd_down"
+                            android:padding="22dp"
+                            android:scaleType="center"
+                            android:src="@drawable/ic_rim_dot" />
+
+                        <!-- Left Dot Touch Zone -->
+                        <ImageButton
+                            android:id="@+id/btnLeft"
+                            android:layout_width="50dp"
+                            android:layout_height="76dp"
+                            android:layout_gravity="start|center_vertical"
+                            android:background="@drawable/btn_dpad_dir"
+                            android:contentDescription="@string/cd_left"
+                            android:padding="22dp"
+                            android:scaleType="center"
+                            android:src="@drawable/ic_rim_dot" />
+
+                        <!-- Right Dot Touch Zone -->
+                        <ImageButton
+                            android:id="@+id/btnRight"
+                            android:layout_width="50dp"
+                            android:layout_height="76dp"
+                            android:layout_gravity="end|center_vertical"
+                            android:background="@drawable/btn_dpad_dir"
+                            android:contentDescription="@string/cd_right"
+                            android:padding="22dp"
+                            android:scaleType="center"
+                            android:src="@drawable/ic_rim_dot" />
+
+                        <!-- Center Analog Thumb-Stick Joystick Well -->
+                        <com.example.miirremote.JoystickControlView
+                            android:id="@+id/joystickControl"
+                            android:layout_width="146dp"
+                            android:layout_height="146dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@string/cd_joystick"
+                            android:elevation="4dp" />
+                    </FrameLayout>
+
+                    <!-- Compact Button Cluster -->
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical">
+
+                        <!-- Row 1: Back (<) and Hold to Speak (Equal Dark Circles) -->
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:orientation="horizontal">
+
+                            <ImageButton
+                                android:id="@+id/btnBack"
+                                android:layout_width="76dp"
+                                android:layout_height="76dp"
+                                android:layout_marginEnd="34dp"
+                                android:background="@drawable/btn_circle_dark"
+                                android:contentDescription="@string/cd_back"
+                                android:elevation="4dp"
+                                android:padding="24dp"
+                                android:scaleType="centerInside"
+                                android:src="@drawable/ic_chevron_left" />
+
+                            <ImageButton
+                                android:id="@+id/btnSpeak"
+                                android:layout_width="76dp"
+                                android:layout_height="76dp"
+                                android:background="@drawable/btn_circle_dark"
+                                android:contentDescription="@string/cd_speak"
+                                android:elevation="4dp"
+                                android:padding="24dp"
+                                android:scaleType="centerInside"
+                                android:src="@drawable/ic_mic_voice" />
+                        </LinearLayout>
+
+                        <!-- Rows 2 & 3: Left (Play/Pause + Mute) & Right (Tall Volume Rocker Pill) -->
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="26dp"
+                            android:gravity="center"
+                            android:orientation="horizontal">
+
+                            <!-- Left Column: Play/Pause on top, Mute on bottom -->
+                            <LinearLayout
+                                android:layout_width="76dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="34dp"
+                                android:orientation="vertical">
+
+                                <ImageButton
+                                    android:id="@+id/btnPlayPause"
+                                    android:layout_width="76dp"
+                                    android:layout_height="76dp"
+                                    android:layout_marginBottom="26dp"
+                                    android:background="@drawable/btn_circle_dark"
+                                    android:contentDescription="@string/cd_play_pause"
+                                    android:elevation="4dp"
+                                    android:padding="24dp"
+                                    android:scaleType="centerInside"
+                                    android:src="@drawable/ic_play_pause" />
+
+                                <ImageButton
+                                    android:id="@+id/btnMute"
+                                    android:layout_width="76dp"
+                                    android:layout_height="76dp"
+                                    android:background="@drawable/btn_circle_dark"
+                                    android:contentDescription="@string/cd_mute"
+                                    android:elevation="4dp"
+                                    android:padding="25dp"
+                                    android:scaleType="centerInside"
+                                    android:src="@drawable/ic_mute" />
+                            </LinearLayout>
+
+                            <!-- Right Column: Single Tall Vertical Pill Volume Rocker (+ / -) -->
+                            <LinearLayout
+                                android:layout_width="76dp"
+                                android:layout_height="178dp"
+                                android:background="@drawable/bg_rocker_dark"
+                                android:elevation="4dp"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/btnVolUp"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="0dp"
+                                    android:layout_weight="1"
+                                    android:background="@drawable/btn_rocker_top"
+                                    android:clickable="true"
+                                    android:contentDescription="@string/cd_vol_up"
+                                    android:focusable="true"
+                                    android:fontFamily="sans-serif-light"
+                                    android:gravity="center"
+                                    android:text="@string/vol_plus"
+                                    android:textColor="@color/text_primary"
+                                    android:textSize="28sp" />
+
+                                <TextView
+                                    android:id="@+id/btnVolDown"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="0dp"
+                                    android:layout_weight="1"
+                                    android:background="@drawable/btn_rocker_bottom"
+                                    android:clickable="true"
+                                    android:contentDescription="@string/cd_vol_down"
+                                    android:focusable="true"
+                                    android:fontFamily="sans-serif-light"
+                                    android:gravity="center"
+                                    android:text="@string/vol_minus"
+                                    android:textColor="@color/text_primary"
+                                    android:textSize="28sp" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
+
+            <!-- 2. TOUCHPAD PANEL -->
+            <include layout="@layout/panel_touchpad" />
+
+            <!-- 3. SETTINGS PANEL -->
+            <include layout="@layout/panel_settings" />
+        </FrameLayout>
+
+        <!-- Bottom Navigation Bar (Remote, Touchpad, Settings) -->
+        <LinearLayout
+            android:id="@+id/bottomNav"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/surface_nav_light"
+            android:orientation="vertical">
+
+            <View
+                android:id="@+id/bottomNavDivider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/border_light" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="64dp"
+                android:baselineAligned="false"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <!-- Remote Tab -->
+                <LinearLayout
+                    android:id="@+id/tabRemote"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="48dp"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:id="@+id/iconTabRemote"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_remote"
+                        app:tint="@color/text_on_light_primary" />
+
+                    <TextView
+                        android:id="@+id/labelTabRemote"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/tab_remote"
+                        android:textColor="@color/text_on_light_primary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <!-- Touchpad Tab -->
+                <LinearLayout
+                    android:id="@+id/tabTouchpad"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="48dp"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:id="@+id/iconTabTouchpad"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_touchpad"
+                        app:tint="@color/text_on_light_secondary" />
+
+                    <TextView
+                        android:id="@+id/labelTabTouchpad"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/tab_touchpad"
+                        android:textColor="@color/text_on_light_secondary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <!-- Settings Tab -->
+                <LinearLayout
+                    android:id="@+id/tabSettings"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="48dp"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:id="@+id/iconTabSettings"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_settings"
+                        app:tint="@color/text_on_light_secondary" />
+
+                    <TextView
+                        android:id="@+id/labelTabSettings"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/tab_settings"
+                        android:textColor="@color/text_on_light_secondary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Compact Native QWERTY Keyboard Overlay Bar -->
+    <include layout="@layout/overlay_keyboard" />
+
+</FrameLayout>

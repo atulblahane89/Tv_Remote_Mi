@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Play triangle outline -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M5,7L12,12L5,17Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.9" />
+    <!-- Pause bars -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M15.5,7.2L15.5,16.8M19,7.2L19,16.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.9" />
+</vector>

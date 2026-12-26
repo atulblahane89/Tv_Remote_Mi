@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light (Default) Minimalist Monochrome Palette (Sampled from Reference) -->
+    <color name="bg_light">#F0EFED</color>
+    <color name="surface_light">#FFFFFF</color>
+    <color name="surface_container_light">#EBEAE8</color>
+    <color name="surface_nav_light">#F3F3F3</color>
+    <color name="surface_light_subtle">#DFDDDA</color>
+    <color name="border_light">#D8D6D2</color>
+    <color name="text_on_light_primary">#141416</color>
+    <color name="text_on_light_secondary">#8A8A8C</color>
+
+    <!-- Dark Monochrome Palette -->
+    <color name="bg_dark">#141416</color>
+    <color name="surface_dark">#1E1E20</color>
+    <color name="surface_container_dark">#232221</color>
+    <color name="surface_dark_elevated">#2E2D2B</color>
+    <color name="border_dark">#383634</color>
+
+    <!-- Text & Status -->
+    <color name="text_primary">#FFFFFF</color>
+    <color name="text_secondary">#9A9A9C</color>
+    <color name="status_green">#4AC769</color>
+    <color name="power_red">#F05A59</color>
+    <color name="status_amber">#F59E0B</color>
+    <color name="status_gray">#9A9A9C</color>
+    <color name="switch_track_light">#B8B4AE</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

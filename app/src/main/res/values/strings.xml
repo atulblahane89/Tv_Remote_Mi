@@ -1,0 +1,100 @@
+<resources>
+    <string name="app_name">Mi Control</string>
+
+    <!-- Bottom Tabs -->
+    <string name="tab_remote">Remote</string>
+    <string name="tab_touchpad">Touchpad</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Remote Screen -->
+    <string name="default_device_name">Living Room Mi TV</string>
+    <string name="vol_plus">+</string>
+    <string name="vol_minus">−</string>
+
+    <!-- Touchpad Screen -->
+    <string name="air_mouse_label">Air Mouse</string>
+    <string name="touchpad_hint">Swipe or slide to navigate · Tap for OK · Hold for Menu</string>
+    <string name="btn_vol_down">V-</string>
+    <string name="btn_vol_up">V+</string>
+    <string name="btn_keyboard">Keyboard</string>
+
+    <!-- Native Keyboard Input Bar -->
+    <string name="hint_tv_keyboard">Tap here to type on Mi TV…</string>
+    <string name="btn_clear">Clear</string>
+    <string name="btn_backspace">Backspace</string>
+    <string name="btn_send">Send</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_theme_title">Theme</string>
+    <string name="theme_light_default">Light (Default)</string>
+    <string name="theme_dark">Dark</string>
+
+    <string name="settings_connection_title">Connection Mode</string>
+    <string name="mode_bluetooth_hid">Bluetooth (HID)</string>
+    <string name="mode_infrared_ir">Infrared (IR)</string>
+    <string name="btn_pair_bluetooth">Pair via Bluetooth</string>
+    <string name="settings_ir_profile_label">IR Code Format</string>
+
+    <string name="settings_saved_devices_title">Saved Devices</string>
+    <string name="btn_add_new_device">Add New Device</string>
+    <string name="tag_bt">BT</string>
+    <string name="tag_ir">IR</string>
+    <string name="device_subtitle_active_fmt">%1$s · Active</string>
+
+    <!-- Status Labels -->
+    <string name="status_ir_ready">IR Ready</string>
+    <string name="status_ir_unavailable">No IR Blaster</string>
+    <string name="status_bt_disconnected">BT Disconnected</string>
+    <string name="status_bt_ready">BT Ready (Tap Pair)</string>
+    <string name="status_bt_connecting">BT Connecting…</string>
+    <string name="status_bt_connected">BT Connected (%1$s)</string>
+    <string name="status_bt_permission_needed">BT Permission Needed</string>
+
+    <!-- Content Descriptions -->
+    <string name="cd_power">Power</string>
+    <string name="cd_up">Navigate Up</string>
+    <string name="cd_down">Navigate Down</string>
+    <string name="cd_left">Navigate Left</string>
+    <string name="cd_right">Navigate Right</string>
+    <string name="cd_joystick">Navigation joystick and OK button</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_speak">Hold to speak voice search or command</string>
+    <string name="cd_play_pause">Play or Pause</string>
+    <string name="cd_mute">Mute</string>
+    <string name="cd_vol_up">Volume Up</string>
+    <string name="cd_vol_down">Volume Down</string>
+    <string name="cd_home">Home</string>
+    <string name="cd_clear">Clear text</string>
+    <string name="cd_active_device">Active device</string>
+
+    <!-- Toasts & Dialogs -->
+    <string name="toast_ir_unavailable">This phone has no IR emitter. Select Bluetooth (HID) in Settings.</string>
+    <string name="toast_bt_unsupported">Bluetooth HID is not supported on this device.</string>
+    <string name="toast_bt_not_connected">Not connected to TV. Open Settings to pair via Bluetooth.</string>
+    <string name="toast_bt_permission_denied">Bluetooth permission is required for Bluetooth mode.</string>
+    <string name="toast_gyro_unavailable">No gyroscope sensor found on this phone.</string>
+    <string name="toast_long_ok_menu">Sent Long-Press OK</string>
+    <string name="toast_ir_keyboard_hint">Switch to Bluetooth (HID) in Settings for text typing.</string>
+    <string name="toast_voice_bt_required">Voice typing requires Bluetooth (HID) mode. Switch in Settings.</string>
+    <string name="toast_mic_permission_denied">Microphone permission is required for Hold to Speak.</string>
+    <string name="toast_speech_unavailable">Speech recognition is not available on this device.</string>
+    <string name="toast_voice_no_speech">No speech recognized. Hold and speak clearly.</string>
+    <string name="toast_voice_sent_fmt">Sent: “%1$s”</string>
+
+    <string name="dialog_bt_title">Pair / Connect Mi TV</string>
+    <string name="dialog_bt_no_bonded">No paired TVs found. Make phone discoverable or open Bluetooth settings to pair your Mi TV.</string>
+    <string name="dialog_bt_discoverable">Make Discoverable</string>
+    <string name="dialog_bt_settings">Bluetooth Settings</string>
+    <string name="dialog_bt_disconnect">Disconnect</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_add_device_title">Add New Device</string>
+    <string name="dialog_add_device_hint">Device name (e.g. Bedroom Mi TV)</string>
+    <string name="dialog_add">Add</string>
+    <string name="dialog_remove_device_title">Remove Device</string>
+    <string name="dialog_remove_device_msg">Remove “%1$s” from saved devices?</string>
+    <string name="dialog_remove">Remove</string>
+    <string name="dialog_ir_profile_title">Mi TV IR Code Profile</string>
+    <string name="ir_profile_xiaomi">Mi TV Standard (Xiaomi 36 kHz)</string>
+    <string name="ir_profile_nec">Mi TV Alternate (NEC 38 kHz)</string>
+</resources>

@@ -1,0 +1,1805 @@
+package com.example.miirremote
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.hardware.ConsumerIrManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.AppCompatButton
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.core.graphics.toColorInt
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.ImageViewCompat
+import androidx.core.widget.TextViewCompat
+import com.example.R
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidController.Listener {
+
+    private enum class ControlMode(val key: String) {
+        BT("bt"),
+        IR("ir");
+
+        companion object {
+            fun fromKey(key: String?): ControlMode? = entries.firstOrNull { it.key == key }
+        }
+    }
+
+    private enum class ActiveTab { REMOTE, TOUCHPAD, SETTINGS }
+
+    private enum class AppTheme(val key: String) {
+        LIGHT("light"),
+        DARK("dark");
+
+        companion object {
+            fun fromKey(key: String?): AppTheme = entries.firstOrNull { it.key == key } ?: LIGHT
+        }
+    }
+
+    private enum class IrProfile(val key: String) {
+        XIAOMI_36K("xiaomi_36k"),
+        NEC_38K("nec_38k");
+
+        companion object {
+            fun fromKey(key: String?): IrProfile = entries.firstOrNull { it.key == key } ?: XIAOMI_36K
+        }
+    }
+
+    private data class SavedDevice(
+        val id: String,
+        val name: String,
+        val mode: ControlMode
+    )
+
+    private enum class RemoteCommand {
+        POWER,
+        PLAY_PAUSE,
+        MUTE,
+        VOL_UP,
+        VOL_DOWN,
+        UP,
+        DOWN,
+        LEFT,
+        RIGHT,
+        OK,
+        MENU_LONG_OK,
+        BACK,
+        HOME
+    }
+
+    companion object {
+        private const val PREFS_NAME = "mi_control_prefs"
+        private const val KEY_APP_THEME = "app_theme_key"
+        private const val KEY_CONTROL_MODE = "control_mode_key"
+        private const val KEY_IR_PROFILE = "ir_profile_key"
+        private const val KEY_SAVED_DEVICES = "saved_devices_json"
+        private const val KEY_ACTIVE_DEVICE_ID = "active_device_id"
+
+        // Haptic buzz duration (~25 ms)
+        private const val HAPTIC_DURATION_MS = 25L
+
+        // Gyroscope Tilt IR cooldown (prevents double-skipping)
+        private const val GYRO_IR_COOLDOWN_MS = 260L
+
+        // Long-press OK threshold (Projectivy Launcher menus)
+        private const val LONG_PRESS_HOLD_MS = 650L
+
+        // Carrier frequencies
+        private const val XIAOMI_IR_FREQ_HZ = 36000
+        private const val NEC_IR_FREQ_HZ = 38000
+        private const val XIAOMI_TIME_UNIT_US = 290
+
+        // =========================================================================================
+        // PLACEHOLDER MICROSECOND IR PULSE ARRAYS AT 38000 Hz (NEC Format)
+        // Swap any of these arrays with your captured Mi TV / soundbar microsecond pulse timings
+        // (alternating [ON, OFF, ON, OFF, ...]) or switch IR Code Format in Settings.
+        // =========================================================================================
+        private const val MI_DEV_MAIN = 0x86
+        private const val MI_DEV_POWER = 0x3C
+
+        private val IR_38K_POWER = buildNec38kPlaceholderPattern(MI_DEV_MAIN, 0x01)
+        private val IR_38K_PLAY_PAUSE = buildNec38kPlaceholderPattern(MI_DEV_MAIN, 0x1A)
+        private val IR_38K_MUTE = buildNec38kPlaceholderPattern(MI_DEV_MAIN, 0xA1)
+        private val IR_38K_VOL_UP = buildNec38kPlaceholderPattern(MI_DEV_MAIN, 0x0E)
+        private val IR_38K_VOL_DOWN = buildNec38kPlaceholderPattern(MI_DEV_MAIN, 0x0F)
+        private val IR_38K_UP = buildNec38kPlaceholderPattern(MI_DEV_MAIN, 0x05)
+        private val IR_38K_DOWN = buildNec38kPlaceholderPattern(MI_DEV_MAIN, 0x06)
+        private val IR_38K_LEFT = buildNec38kPlaceholderPattern(MI_DEV_MAIN, 0x0B)
+        private val IR_38K_RIGHT = buildNec38kPlaceholderPattern(MI_DEV_MAIN, 0x0C)
+        private val IR_38K_OK = buildNec38kPlaceholderPattern(MI_DEV_MAIN, 0x0D)
+        private val IR_38K_MENU = buildNec38kPlaceholderPattern(MI_DEV_MAIN, 0x09)
+        private val IR_38K_BACK = buildNec38kPlaceholderPattern(MI_DEV_MAIN, 0x08)
+        private val IR_38K_HOME = buildNec38kPlaceholderPattern(MI_DEV_MAIN, 0x07)
+
+        // Xiaomi Mi TV (36 kHz RC-MM-variant) pulse patterns
+        private val IR_XIAOMI_POWER = buildXiaomiIrPattern(MI_DEV_POWER, 0xCC, repeats = 3)
+        private val IR_XIAOMI_PLAY_PAUSE = buildXiaomiIrPattern(MI_DEV_MAIN, 0x1A)
+        private val IR_XIAOMI_MUTE = buildXiaomiIrPattern(MI_DEV_MAIN, 0xA1)
+        private val IR_XIAOMI_VOL_UP = buildXiaomiIrPattern(MI_DEV_MAIN, 0x0E)
+        private val IR_XIAOMI_VOL_DOWN = buildXiaomiIrPattern(MI_DEV_MAIN, 0x0F)
+        private val IR_XIAOMI_UP = buildXiaomiIrPattern(MI_DEV_MAIN, 0x05)
+        private val IR_XIAOMI_DOWN = buildXiaomiIrPattern(MI_DEV_MAIN, 0x06)
+        private val IR_XIAOMI_LEFT = buildXiaomiIrPattern(MI_DEV_MAIN, 0x0B)
+        private val IR_XIAOMI_RIGHT = buildXiaomiIrPattern(MI_DEV_MAIN, 0x0C)
+        private val IR_XIAOMI_OK = buildXiaomiIrPattern(MI_DEV_MAIN, 0x0D)
+        private val IR_XIAOMI_MENU = buildXiaomiIrPattern(MI_DEV_MAIN, 0x09)
+        private val IR_XIAOMI_BACK = buildXiaomiIrPattern(MI_DEV_MAIN, 0x08)
+        private val IR_XIAOMI_HOME = buildXiaomiIrPattern(MI_DEV_MAIN, 0x07)
+
+        private fun buildNec38kPlaceholderPattern(address: Int, command: Int): IntArray {
+            val pulses = ArrayList<Int>(68)
+            // NEC 38 kHz leader pulse: 9000 us mark, 4500 us space
+            pulses.add(9000)
+            pulses.add(4500)
+
+            fun appendByteLsb(byteVal: Int) {
+                for (bit in 0 until 8) {
+                    pulses.add(562)
+                    pulses.add(if (((byteVal shr bit) and 1) == 1) 1687 else 562)
+                }
+            }
+
+            appendByteLsb(address and 0xFF)
+            appendByteLsb((address.inv()) and 0xFF)
+            appendByteLsb(command and 0xFF)
+            appendByteLsb((command.inv()) and 0xFF)
+
+            // Trailing stop pulse + inter-frame gap
+            pulses.add(562)
+            pulses.add(39000)
+            return pulses.toIntArray()
+        }
+
+        private fun buildXiaomiIrPattern(device: Int, function: Int, repeats: Int = 2): IntArray {
+            val checksum = ((device shr 4) xor (device and 0x0F) xor (function shr 4) xor (function and 0x0F)) and 0x0F
+            val frameBits = ((device and 0xFF) shl 12) or ((function and 0xFF) shl 4) or checksum
+            val mark = 2 * XIAOMI_TIME_UNIT_US
+            val pulses = ArrayList<Int>(repeats * 24)
+
+            repeat(repeats) { index ->
+                pulses.add(1000)
+                pulses.add(mark)
+                for (shift in 18 downTo 0 step 2) {
+                    val symbol = (frameBits shr shift) and 0x03
+                    pulses.add(mark)
+                    pulses.add((2 + symbol) * XIAOMI_TIME_UNIT_US)
+                }
+                pulses.add(mark)
+                pulses.add(if (index < repeats - 1) 20000 else 30000)
+            }
+            return pulses.toIntArray()
+        }
+    }
+
+    // Hardware & Controllers
+    private var irManager: ConsumerIrManager? = null
+    private var hasIrEmitter: Boolean = false
+    private lateinit var btController: BluetoothHidController
+    private var sensorManager: SensorManager? = null
+    private var gyroSensor: Sensor? = null
+
+    // State
+    private var currentTheme: AppTheme = AppTheme.LIGHT
+    private var currentMode: ControlMode = ControlMode.IR
+    private var currentIrProfile: IrProfile = IrProfile.XIAOMI_36K
+    private var activeTab: ActiveTab = ActiveTab.REMOTE
+    private var btState: BluetoothHidController.ConnectionState =
+        BluetoothHidController.ConnectionState.DISCONNECTED
+    private var btDeviceName: String? = null
+    private var isAirMouseEnabled: Boolean = false
+    private var lastGyroIrTimeMs: Long = 0L
+
+    private val savedDevices = mutableListOf<SavedDevice>()
+    private var activeDeviceId: String = "default_living_room"
+
+    // Voice recognition state
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var isVoiceListening: Boolean = false
+    private var voiceLastPartialText: String = ""
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Views
+    private lateinit var rootFrame: FrameLayout
+    private lateinit var rootContainer: LinearLayout
+    private lateinit var contentContainer: FrameLayout
+    private lateinit var bottomNav: LinearLayout
+    private lateinit var bottomNavDivider: View
+
+    private lateinit var panelRemote: View
+    private lateinit var panelTouchpad: View
+    private lateinit var panelSettings: View
+
+    // Remote Header & Voice
+    private lateinit var statusDot: View
+    private lateinit var tvActiveDeviceName: TextView
+    private lateinit var btnPower: ImageButton
+    private lateinit var btnSpeak: ImageButton
+
+    // Touchpad
+    private lateinit var cardAirMouse: LinearLayout
+    private lateinit var tvAirMouseLabel: TextView
+    private lateinit var switchAirMouse: SwitchCompat
+    private lateinit var touchpadArea: View
+
+    // Native Keyboard Overlay
+    private lateinit var keyboardOverlayScrim: View
+    private lateinit var keyboardInputCard: View
+    private lateinit var etTvInput: EditText
+
+    // Settings
+    private lateinit var tvSettingsTitle: TextView
+    private lateinit var cardTheme: LinearLayout
+    private lateinit var tvThemeCardTitle: TextView
+    private lateinit var themeToggleContainer: LinearLayout
+    private lateinit var btnThemeLight: TextView
+    private lateinit var btnThemeDark: TextView
+
+    private lateinit var cardConnection: LinearLayout
+    private lateinit var tvConnectionCardTitle: TextView
+    private lateinit var tvSettingsConnectionStatus: TextView
+    private lateinit var modeToggleContainer: LinearLayout
+    private lateinit var btnModeBt: TextView
+    private lateinit var btnModeIr: TextView
+    private lateinit var btnPairBluetooth: AppCompatButton
+    private lateinit var rowIrProfile: LinearLayout
+    private lateinit var tvIrProfileTitle: TextView
+    private lateinit var tvIrProfileValue: TextView
+
+    private lateinit var cardSavedDevices: LinearLayout
+    private lateinit var tvSavedDevicesTitle: TextView
+    private lateinit var savedDevicesContainer: LinearLayout
+    private lateinit var savedDevicesDivider: View
+    private lateinit var btnAddDevice: TextView
+
+    // Bottom Navigation Tabs
+    private lateinit var iconTabRemote: ImageView
+    private lateinit var labelTabRemote: TextView
+    private lateinit var iconTabTouchpad: ImageView
+    private lateinit var labelTabTouchpad: TextView
+    private lateinit var iconTabSettings: ImageView
+    private lateinit var labelTabSettings: TextView
+
+    private val keyboardBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            hideKeyboardBar()
+        }
+    }
+
+    private val btPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val allGranted = results.values.all { it }
+        if (allGranted) {
+            btController.start()
+            showBluetoothPairingDialog()
+        } else {
+            Toast.makeText(this, R.string.toast_bt_permission_denied, Toast.LENGTH_SHORT).show()
+            updateStatusUi()
+        }
+    }
+
+    private val enableBtLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (btController.isBluetoothEnabled()) {
+            btController.start()
+            showBluetoothPairingDialog()
+        }
+        updateStatusUi()
+    }
+
+    private val recordAudioPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(this, R.string.toast_mic_permission_denied, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        )
+        setContentView(R.layout.activity_main)
+
+        initHardware()
+        bindViews()
+        applyWindowInsets()
+        restorePreferences()
+        setupRemoteControls()
+        setupTouchpadControls()
+        setupKeyboardInputBar()
+        setupSettingsControls()
+        setupBottomNavigation()
+        onBackPressedDispatcher.addCallback(this, keyboardBackCallback)
+
+        if (currentMode == ControlMode.BT) {
+            ensureBtStarted()
+        }
+        applyThemeUi(save = false)
+        updateModeToggleUi()
+        renderSavedDevices()
+        updateStatusUi()
+        selectTab(ActiveTab.REMOTE, withHaptic = false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (currentMode == ControlMode.BT && btController.hasRequiredPermissions() && btController.isBluetoothEnabled()) {
+            btController.start()
+        }
+        updateGyroListenerState()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        sensorManager?.unregisterListener(this)
+        cancelVoiceListening()
+        btController.sendKeyUp()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        mainHandler.removeCallbacksAndMessages(null)
+        sensorManager?.unregisterListener(this)
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        btController.stop()
+    }
+
+    private fun initHardware() {
+        irManager = getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager
+        hasIrEmitter = irManager?.hasIrEmitter() == true
+        btController = BluetoothHidController(this, this)
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+    }
+
+    private fun bindViews() {
+        rootFrame = findViewById(R.id.rootFrame)
+        rootContainer = findViewById(R.id.rootContainer)
+        contentContainer = findViewById(R.id.contentContainer)
+        bottomNav = findViewById(R.id.bottomNav)
+        bottomNavDivider = findViewById(R.id.bottomNavDivider)
+
+        panelRemote = findViewById(R.id.panelRemote)
+        panelTouchpad = findViewById(R.id.panelTouchpad)
+        panelSettings = findViewById(R.id.panelSettings)
+
+        statusDot = findViewById(R.id.statusDot)
+        tvActiveDeviceName = findViewById(R.id.tvActiveDeviceName)
+        btnPower = findViewById(R.id.btnPower)
+        btnSpeak = findViewById(R.id.btnSpeak)
+
+        cardAirMouse = findViewById(R.id.cardAirMouse)
+        tvAirMouseLabel = findViewById(R.id.tvAirMouseLabel)
+        switchAirMouse = findViewById(R.id.switchAirMouse)
+        touchpadArea = findViewById(R.id.touchpadArea)
+
+        keyboardOverlayScrim = findViewById(R.id.keyboardOverlayScrim)
+        keyboardInputCard = findViewById(R.id.keyboardInputCard)
+        etTvInput = findViewById(R.id.etTvInput)
+
+        tvSettingsTitle = findViewById(R.id.tvSettingsTitle)
+        cardTheme = findViewById(R.id.cardTheme)
+        tvThemeCardTitle = findViewById(R.id.tvThemeCardTitle)
+        themeToggleContainer = findViewById(R.id.themeToggleContainer)
+        btnThemeLight = findViewById(R.id.btnThemeLight)
+        btnThemeDark = findViewById(R.id.btnThemeDark)
+
+        cardConnection = findViewById(R.id.cardConnection)
+        tvConnectionCardTitle = findViewById(R.id.tvConnectionCardTitle)
+        tvSettingsConnectionStatus = findViewById(R.id.tvSettingsConnectionStatus)
+        modeToggleContainer = findViewById(R.id.modeToggleContainer)
+        btnModeBt = findViewById(R.id.btnModeBt)
+        btnModeIr = findViewById(R.id.btnModeIr)
+        btnPairBluetooth = findViewById(R.id.btnPairBluetooth)
+        rowIrProfile = findViewById(R.id.rowIrProfile)
+        tvIrProfileTitle = findViewById(R.id.tvIrProfileTitle)
+        tvIrProfileValue = findViewById(R.id.tvIrProfileValue)
+
+        cardSavedDevices = findViewById(R.id.cardSavedDevices)
+        tvSavedDevicesTitle = findViewById(R.id.tvSavedDevicesTitle)
+        savedDevicesContainer = findViewById(R.id.savedDevicesContainer)
+        savedDevicesDivider = findViewById(R.id.savedDevicesDivider)
+        btnAddDevice = findViewById(R.id.btnAddDevice)
+
+        iconTabRemote = findViewById(R.id.iconTabRemote)
+        labelTabRemote = findViewById(R.id.labelTabRemote)
+        iconTabTouchpad = findViewById(R.id.iconTabTouchpad)
+        labelTabTouchpad = findViewById(R.id.labelTabTouchpad)
+        iconTabSettings = findViewById(R.id.iconTabSettings)
+        labelTabSettings = findViewById(R.id.labelTabSettings)
+    }
+
+    private fun applyWindowInsets() {
+        val bottomNavInitialBottom = bottomNav.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+
+            contentContainer.setPadding(0, bars.top, 0, 0)
+            bottomNav.setPadding(
+                bottomNav.paddingLeft,
+                bottomNav.paddingTop,
+                bottomNav.paddingRight,
+                bottomNavInitialBottom + bars.bottom
+            )
+            keyboardOverlayScrim.setPadding(
+                0,
+                bars.top,
+                0,
+                maxOf(ime.bottom, bars.bottom)
+            )
+            insets
+        }
+    }
+
+    private fun restorePreferences() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        currentTheme = AppTheme.fromKey(prefs.getString(KEY_APP_THEME, AppTheme.LIGHT.key))
+        currentIrProfile = IrProfile.fromKey(prefs.getString(KEY_IR_PROFILE, IrProfile.XIAOMI_36K.key))
+
+        val defaultMode = if (hasIrEmitter) ControlMode.IR else ControlMode.BT
+        val savedMode = ControlMode.fromKey(prefs.getString(KEY_CONTROL_MODE, null))
+        currentMode = when {
+            savedMode == ControlMode.IR && !hasIrEmitter -> ControlMode.BT
+            savedMode != null -> savedMode
+            else -> defaultMode
+        }
+
+        // Load Saved Devices (seed default Living Room Mi TV if empty)
+        savedDevices.clear()
+        val rawJson = prefs.getString(KEY_SAVED_DEVICES, null)
+        if (!rawJson.isNullOrBlank()) {
+            try {
+                val arr = JSONArray(rawJson)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val id = obj.optString("id")
+                    val name = obj.optString("name")
+                    val mode = ControlMode.fromKey(obj.optString("mode")) ?: ControlMode.BT
+                    if (id.isNotBlank() && name.isNotBlank()) {
+                        savedDevices.add(SavedDevice(id, name, mode))
+                    }
+                }
+            } catch (_: Exception) {
+                savedDevices.clear()
+            }
+        }
+        if (savedDevices.isEmpty()) {
+            savedDevices.add(
+                SavedDevice(
+                    id = "default_living_room",
+                    name = getString(R.string.default_device_name),
+                    mode = currentMode
+                )
+            )
+            saveDevicesToPrefs()
+        }
+
+        activeDeviceId = prefs.getString(KEY_ACTIVE_DEVICE_ID, savedDevices.first().id)
+            ?: savedDevices.first().id
+        if (savedDevices.none { it.id == activeDeviceId }) {
+            activeDeviceId = savedDevices.first().id
+        }
+    }
+
+    private fun saveDevicesToPrefs() {
+        val arr = JSONArray()
+        for (device in savedDevices) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", device.id)
+                    put("name", device.name)
+                    put("mode", device.mode.key)
+                }
+            )
+        }
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putString(KEY_SAVED_DEVICES, arr.toString())
+            putString(KEY_ACTIVE_DEVICE_ID, activeDeviceId)
+        }
+    }
+
+    private fun getActiveDevice(): SavedDevice =
+        savedDevices.firstOrNull { it.id == activeDeviceId } ?: savedDevices.first()
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupRemoteControls() {
+        findViewById<View>(R.id.remoteStatusPill).setOnClickListener {
+            performHaptic()
+            if (currentMode == ControlMode.BT && !btController.isConnected()) {
+                handleBluetoothPairClick()
+            } else {
+                selectTab(ActiveTab.SETTINGS, withHaptic = false)
+            }
+        }
+
+        btnPower.setOnClickListener { dispatchCommand(RemoteCommand.POWER) }
+        findViewById<View>(R.id.btnUp).setOnClickListener { dispatchCommand(RemoteCommand.UP) }
+        findViewById<View>(R.id.btnDown).setOnClickListener { dispatchCommand(RemoteCommand.DOWN) }
+        findViewById<View>(R.id.btnLeft).setOnClickListener { dispatchCommand(RemoteCommand.LEFT) }
+        findViewById<View>(R.id.btnRight).setOnClickListener { dispatchCommand(RemoteCommand.RIGHT) }
+
+        findViewById<View>(R.id.btnBack).setOnClickListener { dispatchCommand(RemoteCommand.BACK) }
+        findViewById<View>(R.id.btnPlayPause).setOnClickListener { dispatchCommand(RemoteCommand.PLAY_PAUSE) }
+        findViewById<View>(R.id.btnMute).setOnClickListener { dispatchCommand(RemoteCommand.MUTE) }
+        findViewById<View>(R.id.btnVolUp).setOnClickListener { dispatchCommand(RemoteCommand.VOL_UP) }
+        findViewById<View>(R.id.btnVolDown).setOnClickListener { dispatchCommand(RemoteCommand.VOL_DOWN) }
+
+        // Center Analog Joystick: directional drag + repeat, tap OK, long-press OK
+        val joystickControl = findViewById<JoystickControlView>(R.id.joystickControl)
+        var joystickHoldingBtEnter = false
+        var joystickBtHoldStartMs = 0L
+        val releaseBtLongOkRunnable = Runnable {
+            if (joystickHoldingBtEnter) {
+                btController.sendKeyUp()
+                joystickHoldingBtEnter = false
+            }
+        }
+
+        joystickControl.listener = object : JoystickControlView.Listener {
+            override fun onDirectionStep(direction: JoystickControlView.Direction) {
+                val cmd = when (direction) {
+                    JoystickControlView.Direction.UP -> RemoteCommand.UP
+                    JoystickControlView.Direction.DOWN -> RemoteCommand.DOWN
+                    JoystickControlView.Direction.LEFT -> RemoteCommand.LEFT
+                    JoystickControlView.Direction.RIGHT -> RemoteCommand.RIGHT
+                }
+                dispatchCommand(cmd)
+            }
+
+            override fun onOkTap() {
+                dispatchCommand(RemoteCommand.OK)
+            }
+
+            override fun onOkLongPressTriggered() {
+                performHaptic()
+                if (currentMode == ControlMode.IR) {
+                    sendIrCommand(RemoteCommand.MENU_LONG_OK)
+                    Toast.makeText(this@MainActivity, R.string.toast_long_ok_menu, Toast.LENGTH_SHORT).show()
+                } else if (btController.isConnected()) {
+                    mainHandler.removeCallbacks(releaseBtLongOkRunnable)
+                    joystickBtHoldStartMs = SystemClock.elapsedRealtime()
+                    joystickHoldingBtEnter = btController.sendKeyDown(BluetoothHidController.KEY_ENTER)
+                    Toast.makeText(this@MainActivity, R.string.toast_long_ok_menu, Toast.LENGTH_SHORT).show()
+                } else {
+                    joystickHoldingBtEnter = false
+                    Toast.makeText(this@MainActivity, R.string.toast_bt_not_connected, Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            override fun onOkLongPressReleased() {
+                if (joystickHoldingBtEnter) {
+                    val elapsed = SystemClock.elapsedRealtime() - joystickBtHoldStartMs
+                    val remaining = (LONG_PRESS_HOLD_MS - elapsed).coerceAtLeast(0L)
+                    if (remaining == 0L) {
+                        btController.sendKeyUp()
+                        joystickHoldingBtEnter = false
+                    } else {
+                        mainHandler.postDelayed(releaseBtLongOkRunnable, remaining)
+                    }
+                }
+            }
+        }
+
+        setupHoldToSpeakButton()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupHoldToSpeakButton() {
+        val voiceTimeoutRunnable = Runnable {
+            if (isVoiceListening) {
+                val fallback = voiceLastPartialText.trim()
+                cancelVoiceListening()
+                if (fallback.isNotEmpty()) {
+                    sendRecognizedVoiceToTv(fallback)
+                } else {
+                    Toast.makeText(this, R.string.toast_voice_no_speech, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        btnSpeak.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    view.isPressed = true
+                    performHaptic()
+
+                    if (currentMode == ControlMode.IR) {
+                        Toast.makeText(this, R.string.toast_voice_bt_required, Toast.LENGTH_SHORT).show()
+                        return@setOnTouchListener true
+                    }
+                    if (!btController.isConnected()) {
+                        Toast.makeText(this, R.string.toast_bt_not_connected, Toast.LENGTH_SHORT).show()
+                        return@setOnTouchListener true
+                    }
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        view.isPressed = false
+                        recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        return@setOnTouchListener true
+                    }
+                    if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                        Toast.makeText(this, R.string.toast_speech_unavailable, Toast.LENGTH_SHORT).show()
+                        return@setOnTouchListener true
+                    }
+
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                    mainHandler.removeCallbacks(voiceTimeoutRunnable)
+                    voiceLastPartialText = ""
+                    startVoiceListening(voiceTimeoutRunnable)
+                    true
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    view.isPressed = false
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    if (!isVoiceListening) {
+                        view.performClick()
+                        return@setOnTouchListener true
+                    }
+                    speechRecognizer?.stopListening()
+                    mainHandler.postDelayed(voiceTimeoutRunnable, 2200L)
+                    view.performClick()
+                    true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    view.isPressed = false
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    mainHandler.removeCallbacks(voiceTimeoutRunnable)
+                    cancelVoiceListening()
+                    true
+                }
+
+                else -> false
+            }
+        }
+    }
+
+    private fun startVoiceListening(timeoutRunnable: Runnable) {
+        isVoiceListening = true
+        setVoiceListeningUi(active = true)
+
+        try {
+            speechRecognizer?.destroy()
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+                setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+
+                    override fun onError(error: Int) {
+                        mainHandler.removeCallbacks(timeoutRunnable)
+                        val fallback = voiceLastPartialText.trim()
+                        resetVoiceUi()
+                        if (fallback.isNotEmpty()) {
+                            sendRecognizedVoiceToTv(fallback)
+                        } else if (error != SpeechRecognizer.ERROR_CLIENT) {
+                            Toast.makeText(this@MainActivity, R.string.toast_voice_no_speech, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+
+                    override fun onResults(results: Bundle?) {
+                        mainHandler.removeCallbacks(timeoutRunnable)
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val spoken = matches?.firstOrNull()?.trim().orEmpty().ifEmpty { voiceLastPartialText.trim() }
+                        resetVoiceUi()
+                        if (spoken.isNotEmpty()) {
+                            sendRecognizedVoiceToTv(spoken)
+                        } else {
+                            Toast.makeText(this@MainActivity, R.string.toast_voice_no_speech, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val partial = partialResults
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()
+                            ?.trim()
+                            .orEmpty()
+                        if (partial.isNotEmpty()) {
+                            voiceLastPartialText = partial
+                        }
+                    }
+
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+            }
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            speechRecognizer?.startListening(intent)
+        } catch (_: Exception) {
+            resetVoiceUi()
+            Toast.makeText(this, R.string.toast_speech_unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun cancelVoiceListening() {
+        if (!isVoiceListening && speechRecognizer == null) return
+        try {
+            speechRecognizer?.cancel()
+        } catch (_: Exception) {
+            // Ignore cleanup errors
+        }
+        resetVoiceUi()
+    }
+
+    private fun resetVoiceUi() {
+        isVoiceListening = false
+        voiceLastPartialText = ""
+        setVoiceListeningUi(active = false)
+    }
+
+    private fun setVoiceListeningUi(active: Boolean) {
+        if (active) {
+            ImageViewCompat.setImageTintList(
+                btnSpeak,
+                ColorStateList.valueOf(ContextCompat.getColor(this, R.color.status_green))
+            )
+            btnSpeak.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120L).start()
+        } else {
+            ImageViewCompat.setImageTintList(
+                btnSpeak,
+                ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_primary))
+            )
+            btnSpeak.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+        }
+    }
+
+    private fun sendRecognizedVoiceToTv(spokenText: String) {
+        val cleaned = spokenText.trim()
+        if (cleaned.isEmpty()) return
+        if (!btController.isConnected()) {
+            Toast.makeText(this, R.string.toast_bt_not_connected, Toast.LENGTH_SHORT).show()
+            return
+        }
+        btController.sendText(cleaned, sendEnterAfter = true)
+        Toast.makeText(this, getString(R.string.toast_voice_sent_fmt, cleaned), Toast.LENGTH_SHORT).show()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupTouchpadControls() {
+        findViewById<View>(R.id.btnTouchBack).setOnClickListener { dispatchCommand(RemoteCommand.BACK) }
+        findViewById<View>(R.id.btnTouchHome).setOnClickListener { dispatchCommand(RemoteCommand.HOME) }
+        findViewById<View>(R.id.btnTouchVolDown).setOnClickListener { dispatchCommand(RemoteCommand.VOL_DOWN) }
+        findViewById<View>(R.id.btnTouchVolUp).setOnClickListener { dispatchCommand(RemoteCommand.VOL_UP) }
+        findViewById<View>(R.id.btnOpenKeyboard).setOnClickListener { openKeyboardBar() }
+
+        switchAirMouse.setOnCheckedChangeListener { _, isChecked ->
+            performHaptic()
+            if (isChecked && gyroSensor == null) {
+                switchAirMouse.isChecked = false
+                Toast.makeText(this, R.string.toast_gyro_unavailable, Toast.LENGTH_SHORT).show()
+                return@setOnCheckedChangeListener
+            }
+            isAirMouseEnabled = isChecked
+            val activeTrackColor = "#22C55E".toColorInt()
+            val inactiveTrackColor = (if (currentTheme == AppTheme.LIGHT) "#B8B4AE" else "#52504E").toColorInt()
+            switchAirMouse.trackTintList = ColorStateList.valueOf(
+                if (isChecked) activeTrackColor else inactiveTrackColor
+            )
+            updateGyroListenerState()
+        }
+
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+        val irDragStepPx = resources.displayMetrics.density * 34f
+        val cursorScale = 2.2f / resources.displayMetrics.density
+
+        var downX = 0f
+        var downY = 0f
+        var lastX = 0f
+        var lastY = 0f
+        var accumX = 0f
+        var accumY = 0f
+        var irAnchorX = 0f
+        var irAnchorY = 0f
+        var lastIrStepMs = 0L
+        var movedPastSlop = false
+        var holdTriggered = false
+        var holdingBtEnter = false
+        var btHoldStartMs = 0L
+
+        val releaseBtHoldRunnable = Runnable {
+            if (holdingBtEnter) {
+                btController.sendKeyUp()
+                holdingBtEnter = false
+            }
+        }
+
+        val padHoldRunnable = Runnable {
+            if (!movedPastSlop) {
+                holdTriggered = true
+                performHaptic()
+                if (currentMode == ControlMode.BT) {
+                    if (btController.isConnected()) {
+                        mainHandler.removeCallbacks(releaseBtHoldRunnable)
+                        btHoldStartMs = SystemClock.elapsedRealtime()
+                        holdingBtEnter = btController.sendKeyDown(BluetoothHidController.KEY_ENTER)
+                    } else {
+                        Toast.makeText(this, R.string.toast_bt_not_connected, Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    sendIrCommand(RemoteCommand.MENU_LONG_OK)
+                }
+            }
+        }
+
+        touchpadArea.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    lastX = event.x
+                    lastY = event.y
+                    accumX = 0f
+                    accumY = 0f
+                    irAnchorX = event.x
+                    irAnchorY = event.y
+                    movedPastSlop = false
+                    holdTriggered = false
+                    holdingBtEnter = false
+                    mainHandler.postDelayed(padHoldRunnable, LONG_PRESS_HOLD_MS)
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val dist = hypot((event.x - downX).toDouble(), (event.y - downY).toDouble())
+                    if (dist > touchSlop && !movedPastSlop) {
+                        movedPastSlop = true
+                        mainHandler.removeCallbacks(padHoldRunnable)
+                    }
+
+                    val dx = event.x - lastX
+                    val dy = event.y - lastY
+                    lastX = event.x
+                    lastY = event.y
+
+                    if (movedPastSlop && !holdTriggered) {
+                        if (currentMode == ControlMode.BT && isAirMouseEnabled) {
+                            accumX += dx * cursorScale
+                            accumY += dy * cursorScale
+                            val sendX = accumX.toInt()
+                            val sendY = accumY.toInt()
+                            if (sendX != 0 || sendY != 0) {
+                                accumX -= sendX
+                                accumY -= sendY
+                                btController.sendMouseMove(sendX, sendY)
+                            }
+                        } else {
+                            val now = SystemClock.elapsedRealtime()
+                            val totalDx = event.x - irAnchorX
+                            val totalDy = event.y - irAnchorY
+                            val stepCooldownMs = if (currentMode == ControlMode.BT) 170L else 220L
+                            if ((abs(totalDx) >= irDragStepPx || abs(totalDy) >= irDragStepPx) &&
+                                now - lastIrStepMs >= stepCooldownMs
+                            ) {
+                                lastIrStepMs = now
+                                irAnchorX = event.x
+                                irAnchorY = event.y
+                                if (abs(totalDx) > abs(totalDy)) {
+                                    if (totalDx > 0) dispatchCommand(RemoteCommand.RIGHT)
+                                    else dispatchCommand(RemoteCommand.LEFT)
+                                } else {
+                                    if (totalDy > 0) dispatchCommand(RemoteCommand.DOWN)
+                                    else dispatchCommand(RemoteCommand.UP)
+                                }
+                            }
+                        }
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    mainHandler.removeCallbacks(padHoldRunnable)
+                    if (holdTriggered) {
+                        if (holdingBtEnter) {
+                            val remaining = (LONG_PRESS_HOLD_MS - (SystemClock.elapsedRealtime() - btHoldStartMs))
+                                .coerceAtLeast(0L)
+                            if (remaining == 0L) {
+                                btController.sendKeyUp()
+                                holdingBtEnter = false
+                            } else {
+                                mainHandler.postDelayed(releaseBtHoldRunnable, remaining)
+                            }
+                        }
+                    } else if (!movedPastSlop) {
+                        if (currentMode == ControlMode.BT && isAirMouseEnabled) {
+                            performHaptic()
+                            if (!btController.sendMouseClick()) {
+                                Toast.makeText(this, R.string.toast_bt_not_connected, Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            dispatchCommand(RemoteCommand.OK)
+                        }
+                    } else if (currentMode == ControlMode.BT && !btController.isConnected()) {
+                        Toast.makeText(this, R.string.toast_bt_not_connected, Toast.LENGTH_SHORT).show()
+                    }
+                    view.performClick()
+                    true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    mainHandler.removeCallbacks(padHoldRunnable)
+                    if (holdingBtEnter) {
+                        btController.sendKeyUp()
+                        holdingBtEnter = false
+                    }
+                    true
+                }
+
+                else -> false
+            }
+        }
+    }
+
+    private fun setupKeyboardInputBar() {
+        keyboardOverlayScrim.setOnClickListener { hideKeyboardBar() }
+
+        findViewById<View>(R.id.btnClearText).setOnClickListener {
+            performHaptic()
+            etTvInput.setText("")
+        }
+
+        findViewById<View>(R.id.btnHidBackspace).setOnClickListener {
+            performHaptic()
+            if (currentMode == ControlMode.IR) {
+                Toast.makeText(this, R.string.toast_ir_keyboard_hint, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (!btController.sendKeyTap(BluetoothHidController.KEY_BACKSPACE)) {
+                Toast.makeText(this, R.string.toast_bt_not_connected, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        findViewById<View>(R.id.btnSendText).setOnClickListener { sendTypedTextToTv() }
+
+        etTvInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+                sendTypedTextToTv()
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun openKeyboardBar() {
+        performHaptic()
+        if (currentMode == ControlMode.IR) {
+            Toast.makeText(this, R.string.toast_ir_keyboard_hint, Toast.LENGTH_SHORT).show()
+        }
+
+        keyboardOverlayScrim.visibility = View.VISIBLE
+        keyboardBackCallback.isEnabled = true
+
+        keyboardInputCard.translationY = resources.displayMetrics.density * 72f
+        keyboardInputCard.animate()
+            .translationY(0f)
+            .setDuration(200L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        etTvInput.requestFocus()
+        etTvInput.post {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(etTvInput, InputMethodManager.SHOW_IMPLICIT)
+            WindowInsetsControllerCompat(window, etTvInput).show(WindowInsetsCompat.Type.ime())
+        }
+    }
+
+    private fun hideKeyboardBar() {
+        keyboardBackCallback.isEnabled = false
+        etTvInput.clearFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(etTvInput.windowToken, 0)
+        WindowInsetsControllerCompat(window, etTvInput).hide(WindowInsetsCompat.Type.ime())
+        keyboardOverlayScrim.visibility = View.GONE
+    }
+
+    private fun sendTypedTextToTv() {
+        performHaptic()
+        if (currentMode == ControlMode.IR) {
+            Toast.makeText(this, R.string.toast_ir_keyboard_hint, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!btController.isConnected()) {
+            Toast.makeText(this, R.string.toast_bt_not_connected, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val text = etTvInput.text.toString()
+        if (text.isEmpty()) {
+            btController.sendKeyTap(BluetoothHidController.KEY_ENTER)
+            return
+        }
+
+        if (btController.sendText(text, sendEnterAfter = true)) {
+            etTvInput.setText("")
+        } else {
+            Toast.makeText(this, R.string.toast_bt_not_connected, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun setupSettingsControls() {
+        btnThemeLight.setOnClickListener {
+            performHaptic()
+            if (currentTheme != AppTheme.LIGHT) {
+                currentTheme = AppTheme.LIGHT
+                applyThemeUi(save = true)
+            }
+        }
+
+        btnThemeDark.setOnClickListener {
+            performHaptic()
+            if (currentTheme != AppTheme.DARK) {
+                currentTheme = AppTheme.DARK
+                applyThemeUi(save = true)
+            }
+        }
+
+        btnModeBt.setOnClickListener {
+            performHaptic()
+            switchConnectionMode(ControlMode.BT, save = true)
+        }
+
+        btnModeIr.setOnClickListener {
+            performHaptic()
+            switchConnectionMode(ControlMode.IR, save = true)
+        }
+
+        findViewById<View>(R.id.btnPairBluetooth).setOnClickListener {
+            performHaptic()
+            handleBluetoothPairClick()
+        }
+
+        rowIrProfile.setOnClickListener {
+            performHaptic()
+            showIrProfileDialog()
+        }
+
+        findViewById<View>(R.id.btnAddDevice).setOnClickListener {
+            performHaptic()
+            showAddDeviceDialog()
+        }
+    }
+
+    private fun switchConnectionMode(target: ControlMode, save: Boolean) {
+        if (target == ControlMode.IR && !hasIrEmitter) {
+            Toast.makeText(this, R.string.toast_ir_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (target == ControlMode.BT && !btController.isHidSupported()) {
+            Toast.makeText(this, R.string.toast_bt_unsupported, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        currentMode = target
+        if (save) {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putString(KEY_CONTROL_MODE, target.key)
+            }
+        }
+        if (target == ControlMode.BT) {
+            ensureBtStarted()
+        }
+        updateModeToggleUi()
+        updateStatusUi()
+        updateGyroListenerState()
+    }
+
+    private fun applyThemeUi(save: Boolean) {
+        val isLight = currentTheme == AppTheme.LIGHT
+
+        if (save) {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putString(KEY_APP_THEME, currentTheme.key)
+            }
+        }
+
+        val bgColor = ContextCompat.getColor(this, if (isLight) R.color.bg_light else R.color.bg_dark)
+        val navBgColor = ContextCompat.getColor(this, if (isLight) R.color.surface_nav_light else R.color.surface_dark)
+        val dividerColor = ContextCompat.getColor(this, if (isLight) R.color.border_light else R.color.border_dark)
+        val primaryText = ContextCompat.getColor(this, if (isLight) R.color.text_on_light_primary else R.color.text_primary)
+        val secondaryText = ContextCompat.getColor(this, if (isLight) R.color.text_on_light_secondary else R.color.text_secondary)
+        val cardRes = if (isLight) R.drawable.bg_card_light else R.drawable.bg_card_dark
+
+        rootContainer.setBackgroundColor(bgColor)
+        window.decorView.setBackgroundColor(bgColor)
+        bottomNav.setBackgroundColor(navBgColor)
+        bottomNavDivider.setBackgroundColor(dividerColor)
+
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = isLight
+            isAppearanceLightNavigationBars = isLight
+        }
+
+        // Remote header (keep circular Power button dark monochrome like the hardware controls)
+        tvActiveDeviceName.setTextColor(primaryText)
+
+        // Touchpad card
+        cardAirMouse.setBackgroundResource(cardRes)
+        tvAirMouseLabel.setTextColor(primaryText)
+        TextViewCompat.setCompoundDrawableTintList(tvAirMouseLabel, ColorStateList.valueOf(primaryText))
+        if (!isAirMouseEnabled) {
+            switchAirMouse.trackTintList = ColorStateList.valueOf(
+                (if (isLight) "#B8B4AE" else "#52504E").toColorInt()
+            )
+        }
+
+        // Settings cards & text
+        tvSettingsTitle.setTextColor(primaryText)
+        TextViewCompat.setCompoundDrawableTintList(tvSettingsTitle, ColorStateList.valueOf(primaryText))
+        cardTheme.setBackgroundResource(cardRes)
+        tvThemeCardTitle.setTextColor(primaryText)
+        cardConnection.setBackgroundResource(cardRes)
+        tvConnectionCardTitle.setTextColor(primaryText)
+        tvSettingsConnectionStatus.setTextColor(secondaryText)
+        tvIrProfileTitle.setTextColor(secondaryText)
+        tvIrProfileValue.setTextColor(primaryText)
+        cardSavedDevices.setBackgroundResource(cardRes)
+        tvSavedDevicesTitle.setTextColor(primaryText)
+        savedDevicesDivider.setBackgroundColor(dividerColor)
+        btnAddDevice.setTextColor(primaryText)
+        TextViewCompat.setCompoundDrawableTintList(btnAddDevice, ColorStateList.valueOf(primaryText))
+
+        val density = resources.displayMetrics.density
+        btnPairBluetooth.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = density * 14f
+            setColor(
+                ContextCompat.getColor(
+                    this@MainActivity,
+                    if (isLight) R.color.surface_light_subtle else R.color.surface_dark_elevated
+                )
+            )
+        }
+        btnPairBluetooth.setTextColor(primaryText)
+
+        styleSegmentedContainer(themeToggleContainer, isLight)
+        styleSegmentedButton(btnThemeLight, selected = isLight, isLight = isLight)
+        styleSegmentedButton(btnThemeDark, selected = !isLight, isLight = isLight)
+
+        updateModeToggleUi()
+        renderSavedDevices()
+        selectTab(activeTab, withHaptic = false)
+    }
+
+    private fun styleSegmentedContainer(container: LinearLayout, isLight: Boolean) {
+        val density = resources.displayMetrics.density
+        container.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = density * 14f
+            setColor(ContextCompat.getColor(this@MainActivity, if (isLight) R.color.surface_light_subtle else R.color.bg_dark))
+        }
+    }
+
+    private fun styleSegmentedButton(button: TextView, selected: Boolean, isLight: Boolean) {
+        val density = resources.displayMetrics.density
+        if (selected) {
+            button.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = density * 11f
+                setColor(ContextCompat.getColor(this@MainActivity, if (isLight) R.color.surface_light else R.color.surface_dark_elevated))
+            }
+            button.elevation = density * 2f
+            button.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    if (isLight) R.color.text_on_light_primary else R.color.text_primary
+                )
+            )
+        } else {
+            button.background = null
+            button.elevation = 0f
+            button.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    if (isLight) R.color.text_on_light_secondary else R.color.text_secondary
+                )
+            )
+        }
+    }
+
+    private fun updateModeToggleUi() {
+        val isLight = currentTheme == AppTheme.LIGHT
+        styleSegmentedContainer(modeToggleContainer, isLight)
+        styleSegmentedButton(btnModeBt, selected = currentMode == ControlMode.BT, isLight = isLight)
+        styleSegmentedButton(btnModeIr, selected = currentMode == ControlMode.IR, isLight = isLight)
+
+        rowIrProfile.visibility = if (currentMode == ControlMode.IR) View.VISIBLE else View.GONE
+        tvIrProfileValue.setText(
+            if (currentIrProfile == IrProfile.XIAOMI_36K) R.string.ir_profile_xiaomi
+            else R.string.ir_profile_nec
+        )
+    }
+
+    private fun renderSavedDevices() {
+        savedDevicesContainer.removeAllViews()
+        val isLight = currentTheme == AppTheme.LIGHT
+        val density = resources.displayMetrics.density
+        val primaryText = ContextCompat.getColor(this, if (isLight) R.color.text_on_light_primary else R.color.text_primary)
+        val secondaryText = ContextCompat.getColor(this, if (isLight) R.color.text_on_light_secondary else R.color.text_secondary)
+        val dividerColor = ContextCompat.getColor(this, if (isLight) R.color.border_light else R.color.border_dark)
+
+        savedDevices.forEachIndexed { index, device ->
+            val isActive = device.id == activeDeviceId
+
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+                isFocusable = true
+                minimumHeight = (density * 52f).roundToInt()
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                setPadding(
+                    (density * 2f).roundToInt(),
+                    (density * 6f).roundToInt(),
+                    (density * 2f).roundToInt(),
+                    (density * 6f).roundToInt()
+                )
+                val outValue = TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
+                setBackgroundResource(outValue.resourceId)
+            }
+
+            val textStack = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val nameTv = TextView(this).apply {
+                text = device.name
+                setTextColor(primaryText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            }
+
+            val modeLabel = getString(if (device.mode == ControlMode.BT) R.string.tag_bt else R.string.tag_ir)
+            val subtitleTv = TextView(this).apply {
+                text = if (isActive) getString(R.string.device_subtitle_active_fmt, modeLabel) else modeLabel
+                setTextColor(secondaryText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            }
+
+            textStack.addView(nameTv)
+            textStack.addView(subtitleTv)
+
+            val checkIv = ImageView(this).apply {
+                val size = (density * 20f).roundToInt()
+                layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                    marginStart = (density * 12f).roundToInt()
+                }
+                setImageResource(R.drawable.ic_check)
+                ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(primaryText))
+                contentDescription = if (isActive) getString(R.string.cd_active_device) else null
+                visibility = if (isActive) View.VISIBLE else View.INVISIBLE
+            }
+
+            row.addView(textStack)
+            row.addView(checkIv)
+
+            row.setOnClickListener {
+                performHaptic()
+                activeDeviceId = device.id
+                saveDevicesToPrefs()
+                if (device.mode == ControlMode.IR && !hasIrEmitter) {
+                    Toast.makeText(this, R.string.toast_ir_unavailable, Toast.LENGTH_SHORT).show()
+                } else {
+                    switchConnectionMode(device.mode, save = true)
+                }
+                renderSavedDevices()
+                updateStatusUi()
+            }
+
+            row.setOnLongClickListener {
+                if (savedDevices.size > 1) {
+                    performHaptic()
+                    AlertDialog.Builder(this)
+                        .setTitle(R.string.dialog_remove_device_title)
+                        .setMessage(getString(R.string.dialog_remove_device_msg, device.name))
+                        .setPositiveButton(R.string.dialog_remove) { _, _ ->
+                            savedDevices.removeAll { it.id == device.id }
+                            if (activeDeviceId == device.id) {
+                                activeDeviceId = savedDevices.first().id
+                            }
+                            saveDevicesToPrefs()
+                            renderSavedDevices()
+                            updateStatusUi()
+                        }
+                        .setNegativeButton(R.string.dialog_cancel, null)
+                        .show()
+                    true
+                } else {
+                    false
+                }
+            }
+
+            savedDevicesContainer.addView(row)
+
+            if (index < savedDevices.lastIndex) {
+                val rowDivider = View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        (density * 1f).roundToInt().coerceAtLeast(1)
+                    )
+                    setBackgroundColor(dividerColor)
+                }
+                savedDevicesContainer.addView(rowDivider)
+            }
+        }
+    }
+
+    private fun showAddDeviceDialog() {
+        val density = resources.displayMetrics.density
+        val pad = (density * 20f).roundToInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (density * 8f).roundToInt(), pad, 0)
+        }
+
+        val nameInput = EditText(this).apply {
+            hint = getString(R.string.dialog_add_device_hint)
+            setSingleLine(true)
+        }
+
+        val modeGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.topMargin = (density * 12f).roundToInt()
+            layoutParams = lp
+        }
+
+        val rbBt = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = getString(R.string.mode_bluetooth_hid)
+        }
+        val rbIr = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = getString(R.string.mode_infrared_ir)
+        }
+        modeGroup.addView(rbBt)
+        modeGroup.addView(rbIr)
+        if (currentMode == ControlMode.IR) rbIr.isChecked = true else rbBt.isChecked = true
+
+        container.addView(nameInput)
+        container.addView(modeGroup)
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.dialog_add_device_title)
+            .setView(container)
+            .setPositiveButton(R.string.dialog_add) { _, _ ->
+                val enteredName = nameInput.text.toString().trim()
+                if (enteredName.isEmpty()) return@setPositiveButton
+                val selectedMode = if (rbIr.isChecked) ControlMode.IR else ControlMode.BT
+                val newDevice = SavedDevice(
+                    id = "dev_${System.currentTimeMillis()}",
+                    name = enteredName,
+                    mode = selectedMode
+                )
+                savedDevices.add(newDevice)
+                activeDeviceId = newDevice.id
+                saveDevicesToPrefs()
+                if (selectedMode == ControlMode.IR && !hasIrEmitter) {
+                    Toast.makeText(this, R.string.toast_ir_unavailable, Toast.LENGTH_SHORT).show()
+                } else {
+                    switchConnectionMode(selectedMode, save = true)
+                }
+                renderSavedDevices()
+                updateStatusUi()
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
+    }
+
+    private fun showIrProfileDialog() {
+        val profiles = arrayOf(
+            getString(R.string.ir_profile_xiaomi),
+            getString(R.string.ir_profile_nec)
+        )
+        val checked = if (currentIrProfile == IrProfile.XIAOMI_36K) 0 else 1
+        AlertDialog.Builder(this)
+            .setTitle(R.string.dialog_ir_profile_title)
+            .setSingleChoiceItems(profiles, checked) { dialog, which ->
+                currentIrProfile = if (which == 0) IrProfile.XIAOMI_36K else IrProfile.NEC_38K
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putString(KEY_IR_PROFILE, currentIrProfile.key)
+                }
+                updateModeToggleUi()
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
+    }
+
+    private fun setupBottomNavigation() {
+        findViewById<View>(R.id.tabRemote).setOnClickListener { selectTab(ActiveTab.REMOTE, withHaptic = true) }
+        findViewById<View>(R.id.tabTouchpad).setOnClickListener { selectTab(ActiveTab.TOUCHPAD, withHaptic = true) }
+        findViewById<View>(R.id.tabSettings).setOnClickListener { selectTab(ActiveTab.SETTINGS, withHaptic = true) }
+    }
+
+    private fun selectTab(tab: ActiveTab, withHaptic: Boolean) {
+        if (withHaptic) performHaptic()
+        activeTab = tab
+
+        panelRemote.visibility = if (tab == ActiveTab.REMOTE) View.VISIBLE else View.GONE
+        panelTouchpad.visibility = if (tab == ActiveTab.TOUCHPAD) View.VISIBLE else View.GONE
+        panelSettings.visibility = if (tab == ActiveTab.SETTINGS) View.VISIBLE else View.GONE
+
+        val isLight = currentTheme == AppTheme.LIGHT
+        val activeColor = ContextCompat.getColor(
+            this,
+            if (isLight) R.color.text_on_light_primary else R.color.text_primary
+        )
+        val inactiveColor = ContextCompat.getColor(
+            this,
+            if (isLight) R.color.text_on_light_secondary else R.color.text_secondary
+        )
+
+        iconTabRemote.setColorFilter(if (tab == ActiveTab.REMOTE) activeColor else inactiveColor)
+        labelTabRemote.setTextColor(if (tab == ActiveTab.REMOTE) activeColor else inactiveColor)
+
+        iconTabTouchpad.setColorFilter(if (tab == ActiveTab.TOUCHPAD) activeColor else inactiveColor)
+        labelTabTouchpad.setTextColor(if (tab == ActiveTab.TOUCHPAD) activeColor else inactiveColor)
+
+        iconTabSettings.setColorFilter(if (tab == ActiveTab.SETTINGS) activeColor else inactiveColor)
+        labelTabSettings.setTextColor(if (tab == ActiveTab.SETTINGS) activeColor else inactiveColor)
+
+        updateGyroListenerState()
+    }
+
+    private fun updateGyroListenerState() {
+        val shouldListen = activeTab == ActiveTab.TOUCHPAD && isAirMouseEnabled && gyroSensor != null
+        sensorManager?.unregisterListener(this)
+        if (shouldListen) {
+            sensorManager?.registerListener(this, gyroSensor, SensorManager.SENSOR_DELAY_GAME)
+        }
+    }
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event?.sensor?.type != Sensor.TYPE_GYROSCOPE || !isAirMouseEnabled) return
+        val omegaX = event.values[0]
+        val omegaY = event.values[1]
+        val deadzone = 0.08f
+        if (abs(omegaX) < deadzone && abs(omegaY) < deadzone) return
+
+        if (currentMode == ControlMode.BT) {
+            if (!btController.isConnected()) return
+            val sensitivity = 22f
+            val dx = (-omegaY * sensitivity).roundToInt()
+            val dy = (-omegaX * sensitivity).roundToInt()
+            if (dx != 0 || dy != 0) {
+                btController.sendMouseMove(dx, dy)
+            }
+        } else {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastGyroIrTimeMs < GYRO_IR_COOLDOWN_MS) return
+            val tiltThreshold = 0.85f
+            if (abs(omegaY) > abs(omegaX) && abs(omegaY) > tiltThreshold) {
+                lastGyroIrTimeMs = now
+                if (omegaY < 0f) dispatchCommand(RemoteCommand.RIGHT)
+                else dispatchCommand(RemoteCommand.LEFT)
+            } else if (abs(omegaX) > tiltThreshold) {
+                lastGyroIrTimeMs = now
+                if (omegaX < 0f) dispatchCommand(RemoteCommand.DOWN)
+                else dispatchCommand(RemoteCommand.UP)
+            }
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+    private fun dispatchCommand(command: RemoteCommand) {
+        performHaptic()
+        if (currentMode == ControlMode.IR) {
+            sendIrCommand(command)
+        } else {
+            sendBtCommand(command)
+        }
+    }
+
+    private fun sendIrCommand(command: RemoteCommand) {
+        if (!hasIrEmitter) {
+            Toast.makeText(this, R.string.toast_ir_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val useNec = currentIrProfile == IrProfile.NEC_38K
+        val pattern = when (command) {
+            RemoteCommand.POWER -> if (useNec) IR_38K_POWER else IR_XIAOMI_POWER
+            RemoteCommand.PLAY_PAUSE -> if (useNec) IR_38K_PLAY_PAUSE else IR_XIAOMI_PLAY_PAUSE
+            RemoteCommand.MUTE -> if (useNec) IR_38K_MUTE else IR_XIAOMI_MUTE
+            RemoteCommand.VOL_UP -> if (useNec) IR_38K_VOL_UP else IR_XIAOMI_VOL_UP
+            RemoteCommand.VOL_DOWN -> if (useNec) IR_38K_VOL_DOWN else IR_XIAOMI_VOL_DOWN
+            RemoteCommand.UP -> if (useNec) IR_38K_UP else IR_XIAOMI_UP
+            RemoteCommand.DOWN -> if (useNec) IR_38K_DOWN else IR_XIAOMI_DOWN
+            RemoteCommand.LEFT -> if (useNec) IR_38K_LEFT else IR_XIAOMI_LEFT
+            RemoteCommand.RIGHT -> if (useNec) IR_38K_RIGHT else IR_XIAOMI_RIGHT
+            RemoteCommand.OK -> if (useNec) IR_38K_OK else IR_XIAOMI_OK
+            RemoteCommand.MENU_LONG_OK -> if (useNec) IR_38K_MENU else IR_XIAOMI_MENU
+            RemoteCommand.BACK -> if (useNec) IR_38K_BACK else IR_XIAOMI_BACK
+            RemoteCommand.HOME -> if (useNec) IR_38K_HOME else IR_XIAOMI_HOME
+        }
+        val targetFreq = if (useNec) NEC_IR_FREQ_HZ else pickIrCarrierFrequency(XIAOMI_IR_FREQ_HZ)
+        try {
+            irManager?.transmit(targetFreq, pattern)
+        } catch (e: Exception) {
+            Toast.makeText(this, e.message ?: getString(R.string.toast_ir_unavailable), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun pickIrCarrierFrequency(preferredHz: Int): Int {
+        val ranges = irManager?.carrierFrequencies ?: return preferredHz
+        if (ranges.any { preferredHz in it.minFrequency..it.maxFrequency }) {
+            return preferredHz
+        }
+        return NEC_IR_FREQ_HZ
+    }
+
+    private fun sendBtCommand(command: RemoteCommand) {
+        if (!btController.isConnected()) {
+            Toast.makeText(this, R.string.toast_bt_not_connected, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val sent = when (command) {
+            RemoteCommand.POWER -> btController.sendConsumerTap(BluetoothHidController.CONSUMER_POWER)
+            RemoteCommand.PLAY_PAUSE -> btController.sendConsumerTap(BluetoothHidController.CONSUMER_PLAY_PAUSE)
+            RemoteCommand.MUTE -> btController.sendConsumerTap(BluetoothHidController.CONSUMER_MUTE)
+            RemoteCommand.VOL_UP -> btController.sendConsumerTap(BluetoothHidController.CONSUMER_VOL_UP)
+            RemoteCommand.VOL_DOWN -> btController.sendConsumerTap(BluetoothHidController.CONSUMER_VOL_DOWN)
+            RemoteCommand.UP -> btController.sendKeyTap(BluetoothHidController.KEY_UP)
+            RemoteCommand.DOWN -> btController.sendKeyTap(BluetoothHidController.KEY_DOWN)
+            RemoteCommand.LEFT -> btController.sendKeyTap(BluetoothHidController.KEY_LEFT)
+            RemoteCommand.RIGHT -> btController.sendKeyTap(BluetoothHidController.KEY_RIGHT)
+            RemoteCommand.OK -> btController.sendKeyTap(BluetoothHidController.KEY_ENTER)
+            RemoteCommand.MENU_LONG_OK -> btController.sendKeyTap(BluetoothHidController.KEY_MENU)
+            RemoteCommand.BACK -> btController.sendConsumerTap(BluetoothHidController.CONSUMER_BACK)
+            RemoteCommand.HOME -> btController.sendConsumerTap(BluetoothHidController.CONSUMER_HOME)
+        }
+        if (!sent) {
+            Toast.makeText(this, R.string.toast_bt_not_connected, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun ensureBtStarted() {
+        if (!btController.isHidSupported()) {
+            btState = BluetoothHidController.ConnectionState.UNAVAILABLE
+            updateStatusUi()
+            return
+        }
+        if (!btController.hasRequiredPermissions()) {
+            btState = BluetoothHidController.ConnectionState.PERMISSION_REQUIRED
+            updateStatusUi()
+            requestBtRuntimePermissions()
+            return
+        }
+        if (!btController.isBluetoothEnabled()) {
+            btState = BluetoothHidController.ConnectionState.DISCONNECTED
+            updateStatusUi()
+            enableBtLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            return
+        }
+        btController.start()
+    }
+
+    private fun requestBtRuntimePermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            btPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                    Manifest.permission.BLUETOOTH_SCAN,
+                    Manifest.permission.BLUETOOTH_ADVERTISE
+                )
+            )
+        }
+    }
+
+    private fun handleBluetoothPairClick() {
+        if (!btController.isHidSupported()) {
+            Toast.makeText(this, R.string.toast_bt_unsupported, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!btController.hasRequiredPermissions()) {
+            requestBtRuntimePermissions()
+            return
+        }
+        if (!btController.isBluetoothEnabled()) {
+            enableBtLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            return
+        }
+        if (currentMode != ControlMode.BT) {
+            switchConnectionMode(ControlMode.BT, save = true)
+        } else {
+            btController.start()
+        }
+        showBluetoothPairingDialog()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun showBluetoothPairingDialog() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+
+        if (btController.isConnected()) {
+            val name = btController.getConnectedDeviceName() ?: getActiveDevice().name
+            AlertDialog.Builder(this)
+                .setTitle(R.string.dialog_bt_title)
+                .setMessage(getString(R.string.status_bt_connected, name))
+                .setPositiveButton(R.string.dialog_bt_disconnect) { _, _ -> btController.disconnect() }
+                .setNegativeButton(R.string.dialog_cancel, null)
+                .show()
+            return
+        }
+
+        val bonded: List<BluetoothDevice> = btController.getBondedDevices()
+        val builder = AlertDialog.Builder(this).setTitle(R.string.dialog_bt_title)
+
+        if (bonded.isNotEmpty()) {
+            val labels = bonded.map { dev -> dev.name ?: dev.address }.toTypedArray()
+            builder.setItems(labels) { _, which ->
+                btController.connect(bonded[which])
+            }
+        } else {
+            builder.setMessage(R.string.dialog_bt_no_bonded)
+        }
+
+        builder.setPositiveButton(R.string.dialog_bt_discoverable) { _, _ ->
+            val discoverIntent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
+                putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)
+            }
+            startActivity(discoverIntent)
+        }
+        builder.setNeutralButton(R.string.dialog_bt_settings) { _, _ ->
+            startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+        }
+        builder.setNegativeButton(R.string.dialog_cancel, null)
+        builder.show()
+    }
+
+    override fun onStateChanged(state: BluetoothHidController.ConnectionState, deviceName: String?) {
+        btState = state
+        btDeviceName = deviceName
+        updateStatusUi()
+    }
+
+    override fun onError(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun updateStatusUi() {
+        val activeDevice = getActiveDevice()
+        tvActiveDeviceName.text = activeDevice.name
+
+        val dotColor: Int
+        val statusText: String
+
+        if (currentMode == ControlMode.IR) {
+            if (hasIrEmitter) {
+                dotColor = ContextCompat.getColor(this, R.color.status_green)
+                statusText = getString(R.string.status_ir_ready)
+            } else {
+                dotColor = ContextCompat.getColor(this, R.color.status_gray)
+                statusText = getString(R.string.status_ir_unavailable)
+            }
+        } else {
+            when (btState) {
+                BluetoothHidController.ConnectionState.CONNECTED -> {
+                    dotColor = ContextCompat.getColor(this, R.color.status_green)
+                    statusText = getString(R.string.status_bt_connected, btDeviceName ?: activeDevice.name)
+                }
+                BluetoothHidController.ConnectionState.CONNECTING -> {
+                    dotColor = ContextCompat.getColor(this, R.color.status_amber)
+                    statusText = getString(R.string.status_bt_connecting)
+                }
+                BluetoothHidController.ConnectionState.REGISTERED -> {
+                    dotColor = ContextCompat.getColor(this, R.color.status_amber)
+                    statusText = getString(R.string.status_bt_ready)
+                }
+                BluetoothHidController.ConnectionState.PERMISSION_REQUIRED -> {
+                    dotColor = ContextCompat.getColor(this, R.color.status_amber)
+                    statusText = getString(R.string.status_bt_permission_needed)
+                }
+                BluetoothHidController.ConnectionState.DISCONNECTED,
+                BluetoothHidController.ConnectionState.UNAVAILABLE -> {
+                    dotColor = ContextCompat.getColor(this, R.color.status_gray)
+                    statusText = getString(R.string.status_bt_disconnected)
+                }
+            }
+        }
+
+        tvSettingsConnectionStatus.text = statusText
+        (statusDot.background as? GradientDrawable)?.setColor(dotColor)
+            ?: statusDot.setBackgroundColor(dotColor)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun performHaptic() {
+        val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator
+        } else {
+            getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+        if (vibrator == null || !vibrator.hasVibrator()) return
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator.vibrate(
+                VibrationEffect.createOneShot(HAPTIC_DURATION_MS, VibrationEffect.DEFAULT_AMPLITUDE)
+            )
+        } else {
+            vibrator.vibrate(HAPTIC_DURATION_MS)
+        }
+    }
+}
