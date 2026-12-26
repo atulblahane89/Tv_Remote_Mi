@@ -94,7 +94,17 @@
     <string name="dialog_remove_device_title">Remove Device</string>
     <string name="dialog_remove_device_msg">Remove “%1$s” from saved devices?</string>
     <string name="dialog_remove">Remove</string>
-    <string name="dialog_ir_profile_title">Mi TV IR Code Profile</string>
+    <string name="dialog_ir_profile_title">Select TV Brand / IR Profile</string>
     <string name="ir_profile_xiaomi">Mi TV Standard (Xiaomi 36 kHz)</string>
     <string name="ir_profile_nec">Mi TV Alternate (NEC 38 kHz)</string>
+    <string name="btn_scan_ir_codes">Find My TV (Scan IR Codes)</string>
+    <string name="dialog_scan_title">Find My TV — IR Scanner</string>
+    <string name="dialog_scan_hint">Point your phone at the TV. Tap Test Power or Next until the TV turns on/off, then tap Save.</string>
+    <string name="dialog_scan_prev">◀ Prev</string>
+    <string name="dialog_scan_test_power">Test Power</string>
+    <string name="dialog_scan_test_vol">Test Vol+</string>
+    <string name="dialog_scan_next">Next ▶</string>
+    <string name="dialog_scan_save">Save This TV</string>
+    <string name="toast_scan_saved_fmt">Saved “%1$s” to %2$s</string>
+    <string name="settings_ir_profile_universal">TV Brand / IR Profile</string>
 </resources>

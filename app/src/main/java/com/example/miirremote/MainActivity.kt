@@ -102,7 +102,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     private data class SavedDevice(
         val id: String,
         val name: String,
-        val mode: ControlMode
+        val mode: ControlMode,
+        val irProfile: TvIrPresets.TvIrProfile = TvIrPresets.presets.first()
     )
 
     private enum class RemoteCommand {
@@ -235,7 +236,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     // State
     private var currentTheme: AppTheme = AppTheme.LIGHT
     private var currentMode: ControlMode = ControlMode.IR
-    private var currentIrProfile: IrProfile = IrProfile.XIAOMI_36K
+    private var currentIrProfile: TvIrPresets.TvIrProfile = TvIrPresets.presets.first()
+    private var rc5Toggle: Boolean = false
     private var activeTab: ActiveTab = ActiveTab.REMOTE
     private var btState: BluetoothHidController.ConnectionState =
         BluetoothHidController.ConnectionState.DISCONNECTED
@@ -299,6 +301,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     private lateinit var rowIrProfile: LinearLayout
     private lateinit var tvIrProfileTitle: TextView
     private lateinit var tvIrProfileValue: TextView
+    private lateinit var btnScanIrCodes: AppCompatButton
 
     private lateinit var cardSavedDevices: LinearLayout
     private lateinit var tvSavedDevicesTitle: TextView
@@ -454,6 +457,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         rowIrProfile = findViewById(R.id.rowIrProfile)
         tvIrProfileTitle = findViewById(R.id.tvIrProfileTitle)
         tvIrProfileValue = findViewById(R.id.tvIrProfileValue)
+        btnScanIrCodes = findViewById(R.id.btnScanIrCodes)
 
         cardSavedDevices = findViewById(R.id.cardSavedDevices)
         tvSavedDevicesTitle = findViewById(R.id.tvSavedDevicesTitle)
@@ -495,7 +499,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     private fun restorePreferences() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         currentTheme = AppTheme.fromKey(prefs.getString(KEY_APP_THEME, AppTheme.LIGHT.key))
-        currentIrProfile = IrProfile.fromKey(prefs.getString(KEY_IR_PROFILE, IrProfile.XIAOMI_36K.key))
+        val legacyProfileKey = prefs.getString(KEY_IR_PROFILE, IrProfile.XIAOMI_36K.key)
+        val defaultIrProfile = TvIrPresets.findById(legacyProfileKey)
+        currentIrProfile = defaultIrProfile
 
         val defaultMode = if (hasIrEmitter) ControlMode.IR else ControlMode.BT
         val savedMode = ControlMode.fromKey(prefs.getString(KEY_CONTROL_MODE, null))
@@ -516,8 +522,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
                     val id = obj.optString("id")
                     val name = obj.optString("name")
                     val mode = ControlMode.fromKey(obj.optString("mode")) ?: ControlMode.BT
+                    val profile = deserializeIrProfile(obj.optJSONObject("irProfile")) ?: defaultIrProfile
                     if (id.isNotBlank() && name.isNotBlank()) {
-                        savedDevices.add(SavedDevice(id, name, mode))
+                        savedDevices.add(SavedDevice(id, name, mode, profile))
                     }
                 }
             } catch (_: Exception) {
@@ -529,7 +536,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
                 SavedDevice(
                     id = "default_living_room",
                     name = getString(R.string.default_device_name),
-                    mode = currentMode
+                    mode = currentMode,
+                    irProfile = defaultIrProfile
                 )
             )
             saveDevicesToPrefs()
@@ -540,6 +548,48 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         if (savedDevices.none { it.id == activeDeviceId }) {
             activeDeviceId = savedDevices.first().id
         }
+        currentIrProfile = getActiveDevice().irProfile
+    }
+
+    private fun serializeIrProfile(profile: TvIrPresets.TvIrProfile): JSONObject {
+        val codesObj = JSONObject()
+        for ((btn, cmd) in profile.codes) {
+            codesObj.put(btn.key, cmd)
+        }
+        return JSONObject().apply {
+            put("id", profile.id)
+            put("brand", profile.brand)
+            put("name", profile.name)
+            put("protocol", profile.protocol.key)
+            put("address", profile.address)
+            if (profile.powerAddressOverride != null) {
+                put("powerAddressOverride", profile.powerAddressOverride)
+            }
+            put("codes", codesObj)
+        }
+    }
+
+    private fun deserializeIrProfile(obj: JSONObject?): TvIrPresets.TvIrProfile? {
+        if (obj == null) return null
+        val id = obj.optString("id").ifBlank { return null }
+        val brand = obj.optString("brand", "Custom TV")
+        val name = obj.optString("name", id)
+        val protocol = IrCodec.IrProtocol.fromKey(obj.optString("protocol"))
+        val address = obj.optInt("address", 0)
+        val pwrOverride = if (obj.has("powerAddressOverride")) obj.optInt("powerAddressOverride") else null
+        val codesObj = obj.optJSONObject("codes")
+        val codes = mutableMapOf<TvIrPresets.TvButton, Int>()
+        if (codesObj != null) {
+            for (btn in TvIrPresets.TvButton.entries) {
+                if (codesObj.has(btn.key)) {
+                    codes[btn] = codesObj.optInt(btn.key)
+                }
+            }
+        }
+        if (codes.isEmpty()) {
+            return TvIrPresets.findById(id)
+        }
+        return TvIrPresets.TvIrProfile(id, brand, name, protocol, address, codes, pwrOverride)
     }
 
     private fun saveDevicesToPrefs() {
@@ -550,6 +600,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
                     put("id", device.id)
                     put("name", device.name)
                     put("mode", device.mode.key)
+                    put("irProfile", serializeIrProfile(device.irProfile))
                 }
             )
         }
@@ -557,6 +608,21 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             putString(KEY_SAVED_DEVICES, arr.toString())
             putString(KEY_ACTIVE_DEVICE_ID, activeDeviceId)
         }
+    }
+
+    private fun applyProfileToActiveDevice(profile: TvIrPresets.TvIrProfile) {
+        currentIrProfile = profile
+        val idx = savedDevices.indexOfFirst { it.id == activeDeviceId }
+        if (idx >= 0) {
+            savedDevices[idx] = savedDevices[idx].copy(irProfile = profile)
+        }
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putString(KEY_IR_PROFILE, profile.id)
+        }
+        saveDevicesToPrefs()
+        updateModeToggleUi()
+        renderSavedDevices()
+        updateStatusUi()
     }
 
     private fun getActiveDevice(): SavedDevice =
@@ -1125,6 +1191,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             showIrProfileDialog()
         }
 
+        btnScanIrCodes.setOnClickListener {
+            performHaptic()
+            showIrScannerDialog()
+        }
+
         findViewById<View>(R.id.btnAddDevice).setOnClickListener {
             performHaptic()
             showAddDeviceDialog()
@@ -1223,6 +1294,18 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         }
         btnPairBluetooth.setTextColor(primaryText)
 
+        btnScanIrCodes.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = density * 14f
+            setColor(
+                ContextCompat.getColor(
+                    this@MainActivity,
+                    if (isLight) R.color.surface_light_subtle else R.color.surface_dark_elevated
+                )
+            )
+        }
+        btnScanIrCodes.setTextColor(primaryText)
+
         styleSegmentedContainer(themeToggleContainer, isLight)
         styleSegmentedButton(btnThemeLight, selected = isLight, isLight = isLight)
         styleSegmentedButton(btnThemeDark, selected = !isLight, isLight = isLight)
@@ -1275,10 +1358,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         styleSegmentedButton(btnModeIr, selected = currentMode == ControlMode.IR, isLight = isLight)
 
         rowIrProfile.visibility = if (currentMode == ControlMode.IR) View.VISIBLE else View.GONE
-        tvIrProfileValue.setText(
-            if (currentIrProfile == IrProfile.XIAOMI_36K) R.string.ir_profile_xiaomi
-            else R.string.ir_profile_nec
-        )
+        btnScanIrCodes.visibility = if (currentMode == ControlMode.IR) View.VISIBLE else View.GONE
+        tvIrProfileTitle.setText(R.string.settings_ir_profile_universal)
+        tvIrProfileValue.text = currentIrProfile.brand
     }
 
     private fun renderSavedDevices() {
@@ -1325,7 +1407,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             }
 
-            val modeLabel = getString(if (device.mode == ControlMode.BT) R.string.tag_bt else R.string.tag_ir)
+            val modeLabel = if (device.mode == ControlMode.BT) {
+                getString(R.string.tag_bt)
+            } else {
+                "${getString(R.string.tag_ir)} · ${device.irProfile.brand}"
+            }
             val subtitleTv = TextView(this).apply {
                 text = if (isActive) getString(R.string.device_subtitle_active_fmt, modeLabel) else modeLabel
                 setTextColor(secondaryText)
@@ -1353,6 +1439,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             row.setOnClickListener {
                 performHaptic()
                 activeDeviceId = device.id
+                currentIrProfile = device.irProfile
                 saveDevicesToPrefs()
                 if (device.mode == ControlMode.IR && !hasIrEmitter) {
                     Toast.makeText(this, R.string.toast_ir_unavailable, Toast.LENGTH_SHORT).show()
@@ -1449,7 +1536,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
                 val newDevice = SavedDevice(
                     id = "dev_${System.currentTimeMillis()}",
                     name = enteredName,
-                    mode = selectedMode
+                    mode = selectedMode,
+                    irProfile = currentIrProfile
                 )
                 savedDevices.add(newDevice)
                 activeDeviceId = newDevice.id
@@ -1461,26 +1549,148 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
                 }
                 renderSavedDevices()
                 updateStatusUi()
+                if (selectedMode == ControlMode.IR && hasIrEmitter) {
+                    showIrProfileDialog()
+                }
             }
             .setNegativeButton(R.string.dialog_cancel, null)
             .show()
     }
 
     private fun showIrProfileDialog() {
-        val profiles = arrayOf(
-            getString(R.string.ir_profile_xiaomi),
-            getString(R.string.ir_profile_nec)
-        )
-        val checked = if (currentIrProfile == IrProfile.XIAOMI_36K) 0 else 1
+        val presets = TvIrPresets.presets
+        val labels = Array(presets.size + 1) { index ->
+            if (index < presets.size) presets[index].name
+            else getString(R.string.btn_scan_ir_codes)
+        }
+        val checked = presets.indexOfFirst { it.id == currentIrProfile.id }.coerceAtLeast(-1)
         AlertDialog.Builder(this)
             .setTitle(R.string.dialog_ir_profile_title)
-            .setSingleChoiceItems(profiles, checked) { dialog, which ->
-                currentIrProfile = if (which == 0) IrProfile.XIAOMI_36K else IrProfile.NEC_38K
-                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                    putString(KEY_IR_PROFILE, currentIrProfile.key)
-                }
-                updateModeToggleUi()
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
                 dialog.dismiss()
+                if (which < presets.size) {
+                    applyProfileToActiveDevice(presets[which])
+                } else {
+                    showIrScannerDialog()
+                }
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
+    }
+
+    private fun showIrScannerDialog() {
+        if (!hasIrEmitter) {
+            Toast.makeText(this, R.string.toast_ir_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val candidates = TvIrPresets.buildScanCandidates()
+        var index = 0
+        val density = resources.displayMetrics.density
+        val pad = (density * 20f).roundToInt()
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (density * 12f).roundToInt(), pad, (density * 4f).roundToInt())
+        }
+
+        val hintTv = TextView(this).apply {
+            setText(R.string.dialog_scan_hint)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        }
+        val counterTv = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, (density * 14f).roundToInt(), 0, (density * 2f).roundToInt())
+        }
+        val labelTv = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setPadding(0, 0, 0, (density * 14f).roundToInt())
+        }
+
+        val navRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val btnPrev = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setText(R.string.dialog_scan_prev)
+            isAllCaps = false
+        }
+        val btnTestPower = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f)
+            setText(R.string.dialog_scan_test_power)
+            isAllCaps = false
+        }
+        val btnNext = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setText(R.string.dialog_scan_next)
+            isAllCaps = false
+        }
+        navRow.addView(btnPrev)
+        navRow.addView(btnTestPower)
+        navRow.addView(btnNext)
+
+        val btnTestVol = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (density * 8f).roundToInt()
+            }
+            setText(R.string.dialog_scan_test_vol)
+            isAllCaps = false
+        }
+
+        fun updateUi() {
+            val item = candidates[index]
+            counterTv.text = "Code ${index + 1} of ${candidates.size} · ${item.profile.protocol.displayName}"
+            labelTv.text = item.label
+        }
+
+        fun transmitCandidateButton(btn: TvIrPresets.TvButton) {
+            val code = candidates[index].profile.codeFor(btn) ?: return
+            transmitIrCode(code)
+        }
+
+        btnPrev.setOnClickListener {
+            performHaptic()
+            index = if (index > 0) index - 1 else candidates.lastIndex
+            updateUi()
+            transmitCandidateButton(TvIrPresets.TvButton.POWER)
+        }
+        btnNext.setOnClickListener {
+            performHaptic()
+            index = (index + 1) % candidates.size
+            updateUi()
+            transmitCandidateButton(TvIrPresets.TvButton.POWER)
+        }
+        btnTestPower.setOnClickListener {
+            performHaptic()
+            transmitCandidateButton(TvIrPresets.TvButton.POWER)
+        }
+        btnTestVol.setOnClickListener {
+            performHaptic()
+            transmitCandidateButton(TvIrPresets.TvButton.VOL_UP)
+        }
+
+        container.addView(hintTv)
+        container.addView(counterTv)
+        container.addView(labelTv)
+        container.addView(navRow)
+        container.addView(btnTestVol)
+        updateUi()
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.dialog_scan_title)
+            .setView(container)
+            .setPositiveButton(R.string.dialog_scan_save) { _, _ ->
+                val selected = candidates[index].profile
+                applyProfileToActiveDevice(selected)
+                Toast.makeText(
+                    this,
+                    getString(R.string.toast_scan_saved_fmt, selected.name, getActiveDevice().name),
+                    Toast.LENGTH_LONG
+                ).show()
             }
             .setNegativeButton(R.string.dialog_cancel, null)
             .show()
@@ -1577,23 +1787,31 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             Toast.makeText(this, R.string.toast_ir_unavailable, Toast.LENGTH_SHORT).show()
             return
         }
-        val useNec = currentIrProfile == IrProfile.NEC_38K
-        val pattern = when (command) {
-            RemoteCommand.POWER -> if (useNec) IR_38K_POWER else IR_XIAOMI_POWER
-            RemoteCommand.PLAY_PAUSE -> if (useNec) IR_38K_PLAY_PAUSE else IR_XIAOMI_PLAY_PAUSE
-            RemoteCommand.MUTE -> if (useNec) IR_38K_MUTE else IR_XIAOMI_MUTE
-            RemoteCommand.VOL_UP -> if (useNec) IR_38K_VOL_UP else IR_XIAOMI_VOL_UP
-            RemoteCommand.VOL_DOWN -> if (useNec) IR_38K_VOL_DOWN else IR_XIAOMI_VOL_DOWN
-            RemoteCommand.UP -> if (useNec) IR_38K_UP else IR_XIAOMI_UP
-            RemoteCommand.DOWN -> if (useNec) IR_38K_DOWN else IR_XIAOMI_DOWN
-            RemoteCommand.LEFT -> if (useNec) IR_38K_LEFT else IR_XIAOMI_LEFT
-            RemoteCommand.RIGHT -> if (useNec) IR_38K_RIGHT else IR_XIAOMI_RIGHT
-            RemoteCommand.OK -> if (useNec) IR_38K_OK else IR_XIAOMI_OK
-            RemoteCommand.MENU_LONG_OK -> if (useNec) IR_38K_MENU else IR_XIAOMI_MENU
-            RemoteCommand.BACK -> if (useNec) IR_38K_BACK else IR_XIAOMI_BACK
-            RemoteCommand.HOME -> if (useNec) IR_38K_HOME else IR_XIAOMI_HOME
+        val tvButton = when (command) {
+            RemoteCommand.POWER -> TvIrPresets.TvButton.POWER
+            RemoteCommand.PLAY_PAUSE -> TvIrPresets.TvButton.PLAY_PAUSE
+            RemoteCommand.MUTE -> TvIrPresets.TvButton.MUTE
+            RemoteCommand.VOL_UP -> TvIrPresets.TvButton.VOL_UP
+            RemoteCommand.VOL_DOWN -> TvIrPresets.TvButton.VOL_DOWN
+            RemoteCommand.UP -> TvIrPresets.TvButton.UP
+            RemoteCommand.DOWN -> TvIrPresets.TvButton.DOWN
+            RemoteCommand.LEFT -> TvIrPresets.TvButton.LEFT
+            RemoteCommand.RIGHT -> TvIrPresets.TvButton.RIGHT
+            RemoteCommand.OK -> TvIrPresets.TvButton.OK
+            RemoteCommand.MENU_LONG_OK -> TvIrPresets.TvButton.MENU
+            RemoteCommand.BACK -> TvIrPresets.TvButton.BACK
+            RemoteCommand.HOME -> TvIrPresets.TvButton.HOME
         }
-        val targetFreq = if (useNec) NEC_IR_FREQ_HZ else pickIrCarrierFrequency(XIAOMI_IR_FREQ_HZ)
+        val code = currentIrProfile.codeFor(tvButton) ?: return
+        transmitIrCode(code)
+    }
+
+    private fun transmitIrCode(code: IrCodec.IrCode) {
+        val pattern = IrCodec.encode(code, rc5Toggle = rc5Toggle)
+        if (code.protocol == IrCodec.IrProtocol.RC5_36K) {
+            rc5Toggle = !rc5Toggle
+        }
+        val targetFreq = pickIrCarrierFrequency(code.protocol.carrierHz)
         try {
             irManager?.transmit(targetFreq, pattern)
         } catch (e: Exception) {
