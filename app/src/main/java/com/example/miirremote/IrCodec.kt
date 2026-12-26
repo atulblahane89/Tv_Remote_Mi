@@ -55,8 +55,9 @@ object IrCodec {
     }
 
     private fun encodeNecStandard(address: Int, command: Int, repeats: Int): IntArray {
-        val pulses = ArrayList<Int>(repeats * 68)
-        repeat(repeats) {
+        val count = repeats.coerceAtLeast(2)
+        val pulses = ArrayList<Int>(count * 68)
+        repeat(count) {
             pulses.add(9000)
             pulses.add(4500)
             appendLsbByte(pulses, address and 0xFF, markUs = 562, zeroSpaceUs = 562, oneSpaceUs = 1687)
@@ -70,14 +71,16 @@ object IrCodec {
     }
 
     private fun encodeNecExtended(address16: Int, command: Int, repeats: Int): IntArray {
-        val pulses = ArrayList<Int>(repeats * 68)
-        val addrLow = address16 and 0xFF
-        val addrHigh = (address16 shr 8) and 0xFF
-        repeat(repeats) {
+        val count = repeats.coerceAtLeast(2)
+        val pulses = ArrayList<Int>(count * 68)
+        // Standard NEC 16-bit notation (e.g. 0x40BF, 0x00FF, 0x20DF) sends high byte first, then low byte.
+        val addrFirst = (address16 shr 8) and 0xFF
+        val addrSecond = address16 and 0xFF
+        repeat(count) {
             pulses.add(9000)
             pulses.add(4500)
-            appendLsbByte(pulses, addrLow, markUs = 562, zeroSpaceUs = 562, oneSpaceUs = 1687)
-            appendLsbByte(pulses, addrHigh, markUs = 562, zeroSpaceUs = 562, oneSpaceUs = 1687)
+            appendLsbByte(pulses, addrFirst, markUs = 562, zeroSpaceUs = 562, oneSpaceUs = 1687)
+            appendLsbByte(pulses, addrSecond, markUs = 562, zeroSpaceUs = 562, oneSpaceUs = 1687)
             appendLsbByte(pulses, command and 0xFF, markUs = 562, zeroSpaceUs = 562, oneSpaceUs = 1687)
             appendLsbByte(pulses, command.inv() and 0xFF, markUs = 562, zeroSpaceUs = 562, oneSpaceUs = 1687)
             pulses.add(562)

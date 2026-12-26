@@ -1641,6 +1641,18 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             isAllCaps = false
         }
 
+        var isAutoScanning = false
+        val btnAutoScan = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (density * 8f).roundToInt()
+            }
+            text = "▶ Start Auto-Scan"
+            isAllCaps = false
+        }
+
         fun updateUi() {
             val item = candidates[index]
             counterTv.text = "Code ${index + 1} of ${candidates.size} · ${item.profile.protocol.displayName}"
@@ -1652,24 +1664,55 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             transmitIrCode(code)
         }
 
+        lateinit var autoScanRunnable: Runnable
+        fun stopAutoScan() {
+            isAutoScanning = false
+            mainHandler.removeCallbacks(autoScanRunnable)
+            btnAutoScan.text = "▶ Start Auto-Scan"
+        }
+
+        autoScanRunnable = Runnable {
+            if (!isAutoScanning) return@Runnable
+            index = (index + 1) % candidates.size
+            updateUi()
+            transmitCandidateButton(TvIrPresets.TvButton.POWER)
+            mainHandler.postDelayed(autoScanRunnable, 650L)
+        }
+
+        btnAutoScan.setOnClickListener {
+            performHaptic()
+            if (isAutoScanning) {
+                stopAutoScan()
+            } else {
+                isAutoScanning = true
+                btnAutoScan.text = "⏸ Pause Auto-Scan"
+                transmitCandidateButton(TvIrPresets.TvButton.POWER)
+                mainHandler.postDelayed(autoScanRunnable, 650L)
+            }
+        }
+
         btnPrev.setOnClickListener {
             performHaptic()
+            stopAutoScan()
             index = if (index > 0) index - 1 else candidates.lastIndex
             updateUi()
             transmitCandidateButton(TvIrPresets.TvButton.POWER)
         }
         btnNext.setOnClickListener {
             performHaptic()
+            stopAutoScan()
             index = (index + 1) % candidates.size
             updateUi()
             transmitCandidateButton(TvIrPresets.TvButton.POWER)
         }
         btnTestPower.setOnClickListener {
             performHaptic()
+            stopAutoScan()
             transmitCandidateButton(TvIrPresets.TvButton.POWER)
         }
         btnTestVol.setOnClickListener {
             performHaptic()
+            stopAutoScan()
             transmitCandidateButton(TvIrPresets.TvButton.VOL_UP)
         }
 
@@ -1678,12 +1721,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         container.addView(labelTv)
         container.addView(navRow)
         container.addView(btnTestVol)
+        container.addView(btnAutoScan)
         updateUi()
 
         AlertDialog.Builder(this)
             .setTitle(R.string.dialog_scan_title)
             .setView(container)
+            .setOnDismissListener { stopAutoScan() }
             .setPositiveButton(R.string.dialog_scan_save) { _, _ ->
+                stopAutoScan()
                 val selected = candidates[index].profile
                 applyProfileToActiveDevice(selected)
                 Toast.makeText(
@@ -1692,7 +1738,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
                     Toast.LENGTH_LONG
                 ).show()
             }
-            .setNegativeButton(R.string.dialog_cancel, null)
+            .setNegativeButton(R.string.dialog_cancel) { _, _ -> stopAutoScan() }
             .show()
     }
 
