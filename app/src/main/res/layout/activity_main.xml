@@ -48,20 +48,20 @@
                         <LinearLayout
                             android:id="@+id/remoteStatusPill"
                             android:layout_width="wrap_content"
-                            android:layout_height="48dp"
+                            android:layout_height="34dp"
                             android:layout_gravity="center"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:clickable="true"
                             android:focusable="true"
                             android:gravity="center"
                             android:orientation="horizontal"
-                            android:paddingHorizontal="14dp">
+                            android:paddingHorizontal="12dp">
 
                             <View
                                 android:id="@+id/statusDot"
-                                android:layout_width="8dp"
-                                android:layout_height="8dp"
-                                android:layout_marginEnd="8dp"
+                                android:layout_width="6.5dp"
+                                android:layout_height="6.5dp"
+                                android:layout_marginEnd="7dp"
                                 android:background="@drawable/bg_status_dot" />
 
                             <TextView
@@ -71,10 +71,10 @@
                                 android:ellipsize="end"
                                 android:fontFamily="sans-serif-medium"
                                 android:maxLines="1"
-                                android:maxWidth="200dp"
+                                android:maxWidth="190dp"
                                 android:text="@string/default_device_name"
                                 android:textColor="@color/text_on_light_primary"
-                                android:textSize="14sp" />
+                                android:textSize="12.5sp" />
                         </LinearLayout>
 
                         <ImageButton

@@ -1444,13 +1444,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             isAppearanceLightNavigationBars = isLight
         }
 
-        // Remote header (crisp tappable pill + monochrome Power button)
+        // Remote header (compact, subtle pill + monochrome Power button)
         val density = resources.displayMetrics.density
         remoteStatusPill.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = density * 24f
-            setColor(ContextCompat.getColor(this@MainActivity, if (isLight) R.color.surface_light else R.color.surface_dark))
-            setStroke((density * 1f).roundToInt().coerceAtLeast(1), dividerColor)
+            cornerRadius = density * 17f
+            setColor(if (isLight) 0x10000000 else 0x18FFFFFF)
         }
         tvActiveDeviceName.setTextColor(primaryText)
 
