@@ -2276,26 +2276,41 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     }
 
     @SuppressLint("MissingPermission")
-    private fun showBluetoothPairingDialog() {
+    private fun showBluetoothPairingDialog(ignoreConnectedGate: Boolean = false) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
 
-        if (btController.isConnected()) {
+        if (btController.isConnected() && !ignoreConnectedGate) {
             val name = btController.getConnectedDeviceName() ?: getActiveDevice().name
             AlertDialog.Builder(this)
-                .setTitle(R.string.dialog_bt_title)
-                .setMessage(getString(R.string.status_bt_connected, name))
-                .setPositiveButton(R.string.dialog_bt_disconnect) { _, _ -> btController.disconnect() }
+                .setTitle("Bluetooth Device Connected")
+                .setMessage(getString(R.string.status_bt_connected, name) + "\n\nWant to switch to a laptop or pair a new TV?")
+                .setPositiveButton("Switch / Pair New") { _, _ ->
+                    btController.disconnect()
+                    mainHandler.postDelayed({
+                        if (!isFinishing && !isDestroyed) {
+                            showBluetoothPairingDialog(ignoreConnectedGate = true)
+                        }
+                    }, 350L)
+                }
+                .setNeutralButton(R.string.dialog_bt_disconnect) { _, _ -> btController.disconnect() }
                 .setNegativeButton(R.string.dialog_cancel, null)
                 .show()
             return
         }
 
         val bonded: List<BluetoothDevice> = btController.getBondedDevices()
-        val builder = AlertDialog.Builder(this).setTitle(R.string.dialog_bt_title)
+        val builder = AlertDialog.Builder(this).setTitle("Pair / Connect Bluetooth Device")
 
         if (bonded.isNotEmpty()) {
-            val labels = bonded.map { dev -> dev.name ?: dev.address }.toTypedArray()
+            val connectedName = btController.getConnectedDeviceName()
+            val labels = bonded.map { dev ->
+                val display = dev.name ?: dev.address
+                if (btController.isConnected() && display == connectedName) "$display (Connected)" else display
+            }.toTypedArray()
             builder.setItems(labels) { _, which ->
+                if (btController.isConnected()) {
+                    btController.disconnect()
+                }
                 btController.connect(bonded[which])
             }
         } else {
