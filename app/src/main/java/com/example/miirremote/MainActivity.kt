@@ -2593,28 +2593,60 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             dialogRef?.dismiss()
         }
 
+        val isLight = currentTheme == AppTheme.LIGHT
+        val btnPrimaryBg = ContextCompat.getColor(
+            this,
+            if (isLight) R.color.text_on_light_primary else R.color.surface_dark_elevated
+        )
+        val btnPrimaryText = ContextCompat.getColor(this, R.color.white)
+        val btnSecondaryBg = ContextCompat.getColor(
+            this,
+            if (isLight) R.color.surface_light_subtle else R.color.surface_dark
+        )
+        val btnSecondaryText = ContextCompat.getColor(
+            this,
+            if (isLight) R.color.text_on_light_primary else R.color.text_primary
+        )
+
+        fun styleDialogPill(button: AppCompatButton, primary: Boolean) {
+            button.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = density * 12f
+                setColor(if (primary) btnPrimaryBg else btnSecondaryBg)
+            }
+            button.setTextColor(if (primary) btnPrimaryText else btnSecondaryText)
+            button.alpha = 1f
+            button.isAllCaps = false
+            button.stateListAnimator = null
+            button.minimumHeight = (density * 44f).roundToInt()
+        }
+
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = (density * 8f).roundToInt()
+                topMargin = (density * 10f).roundToInt()
             }
         }
         val btnRescan = AppCompatButton(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, (density * 44f).roundToInt(), 1f).apply {
+                marginEnd = (density * 6f).roundToInt()
+            }
             text = "Rescan"
-            isAllCaps = false
+            styleDialogPill(this, primary = false)
             setOnClickListener {
                 performHaptic()
                 startDiscoverySafe()
             }
         }
         val btnDisconnectNow = AppCompatButton(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, (density * 44f).roundToInt(), 1f).apply {
+                marginStart = (density * 6f).roundToInt()
+            }
             text = "Disconnect"
-            isAllCaps = false
+            styleDialogPill(this, primary = false)
             visibility = if (btController.isConnected()) View.VISIBLE else View.GONE
             setOnClickListener {
                 performHaptic()
@@ -2626,6 +2658,65 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         btnRow.addView(btnRescan)
         btnRow.addView(btnDisconnectNow)
         container.addView(btnRow)
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (density * 8f).roundToInt()
+            }
+        }
+        val btnDiscoverable = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, (density * 44f).roundToInt(), 1.2f).apply {
+                marginEnd = (density * 6f).roundToInt()
+            }
+            text = "Make Discoverable"
+            styleDialogPill(this, primary = true)
+            setOnClickListener {
+                performHaptic()
+                stopDiscoverySafe()
+                dialogRef?.dismiss()
+                val discoverIntent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
+                    putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)
+                }
+                startActivity(discoverIntent)
+            }
+        }
+        val btnBtSettings = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, (density * 44f).roundToInt(), 1f).apply {
+                marginStart = (density * 6f).roundToInt()
+            }
+            text = "BT Settings"
+            styleDialogPill(this, primary = false)
+            setOnClickListener {
+                performHaptic()
+                stopDiscoverySafe()
+                dialogRef?.dismiss()
+                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            }
+        }
+        actionRow.addView(btnDiscoverable)
+        actionRow.addView(btnBtSettings)
+        container.addView(actionRow)
+
+        val btnClose = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (density * 42f).roundToInt()
+            ).apply {
+                topMargin = (density * 8f).roundToInt()
+                bottomMargin = (density * 14f).roundToInt()
+            }
+            text = "Cancel"
+            styleDialogPill(this, primary = false)
+            setOnClickListener {
+                performHaptic()
+                dialogRef?.dismiss()
+            }
+        }
+        container.addView(btnClose)
 
         val filter = android.content.IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_FOUND)
@@ -2644,18 +2735,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         dialogRef = AlertDialog.Builder(this)
             .setTitle("Select Bluetooth Device")
             .setView(container)
-            .setPositiveButton(R.string.dialog_bt_discoverable) { _, _ ->
-                stopDiscoverySafe()
-                val discoverIntent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
-                    putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)
-                }
-                startActivity(discoverIntent)
-            }
-            .setNeutralButton(R.string.dialog_bt_settings) { _, _ ->
-                stopDiscoverySafe()
-                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-            }
-            .setNegativeButton(R.string.dialog_cancel, null)
             .setOnDismissListener {
                 stopDiscoverySafe()
                 if (receiverRegistered) {
