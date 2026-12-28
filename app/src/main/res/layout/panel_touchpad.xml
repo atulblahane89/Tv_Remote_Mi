@@ -18,32 +18,114 @@
         android:layout_marginBottom="14dp"
         android:background="@drawable/bg_card_light"
         android:elevation="2dp"
-        android:gravity="center_vertical"
         android:minHeight="56dp"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:paddingHorizontal="18dp"
         android:paddingVertical="4dp">
 
-        <TextView
-            android:id="@+id/tvAirMouseLabel"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:drawablePadding="10dp"
-            android:fontFamily="sans-serif-medium"
             android:gravity="center_vertical"
-            android:text="@string/air_mouse_label"
-            android:textColor="@color/text_on_light_primary"
-            android:textSize="15sp"
-            app:drawableStartCompat="@drawable/ic_air_mouse"
-            app:drawableTint="@color/text_on_light_primary" />
+            android:orientation="horizontal">
 
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/switchAirMouse"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            app:thumbTint="@color/white"
-            app:trackTint="@color/switch_track_light" />
+            <TextView
+                android:id="@+id/tvAirMouseLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:drawablePadding="10dp"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center_vertical"
+                android:text="@string/air_mouse_label"
+                android:textColor="@color/text_on_light_primary"
+                android:textSize="15sp"
+                app:drawableStartCompat="@drawable/ic_air_mouse"
+                app:drawableTint="@color/text_on_light_primary" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchAirMouse"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                app:thumbTint="@color/white"
+                app:trackTint="@color/switch_track_light" />
+        </LinearLayout>
+
+        <!-- Expandable Air Mouse Sensitivity & Stability Tuning -->
+        <LinearLayout
+            android:id="@+id/layoutAirMouseTuning"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="4dp"
+            android:paddingBottom="10dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvSensLabel"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif"
+                    android:text="Sensitivity"
+                    android:textColor="@color/text_on_light_secondary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tvSensValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="22"
+                    android:textColor="@color/text_on_light_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <SeekBar
+                android:id="@+id/seekAirSensitivity"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="55"
+                android:progress="17" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvSmoothLabel"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif"
+                    android:text="Stability / Deadzone"
+                    android:textColor="@color/text_on_light_secondary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tvSmoothValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="0.08"
+                    android:textColor="@color/text_on_light_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <SeekBar
+                android:id="@+id/seekAirDeadzone"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="30"
+                android:progress="8" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- Large Dark Rounded Touchpad Area -->

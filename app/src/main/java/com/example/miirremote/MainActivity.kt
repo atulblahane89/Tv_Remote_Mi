@@ -129,6 +129,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         private const val KEY_IR_PROFILE = "ir_profile_key"
         private const val KEY_SAVED_DEVICES = "saved_devices_json"
         private const val KEY_ACTIVE_DEVICE_ID = "active_device_id"
+        private const val KEY_AIR_SENSITIVITY = "air_mouse_sensitivity"
+        private const val KEY_AIR_DEADZONE = "air_mouse_deadzone"
 
         // Haptic buzz duration (~25 ms)
         private const val HAPTIC_DURATION_MS = 25L
@@ -243,6 +245,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         BluetoothHidController.ConnectionState.DISCONNECTED
     private var btDeviceName: String? = null
     private var isAirMouseEnabled: Boolean = false
+    private var airMouseSensitivity: Float = 22f
+    private var airMouseDeadzone: Float = 0.08f
+    private var filteredOmegaX: Float = 0f
+    private var filteredOmegaY: Float = 0f
     private var lastGyroIrTimeMs: Long = 0L
 
     private val savedDevices = mutableListOf<SavedDevice>()
@@ -276,6 +282,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     private lateinit var cardAirMouse: LinearLayout
     private lateinit var tvAirMouseLabel: TextView
     private lateinit var switchAirMouse: SwitchCompat
+    private lateinit var layoutAirMouseTuning: LinearLayout
+    private lateinit var tvSensLabel: TextView
+    private lateinit var tvSensValue: TextView
+    private lateinit var seekAirSensitivity: android.widget.SeekBar
+    private lateinit var tvSmoothLabel: TextView
+    private lateinit var tvSmoothValue: TextView
+    private lateinit var seekAirDeadzone: android.widget.SeekBar
     private lateinit var touchpadArea: View
 
     // Native Keyboard Overlay
@@ -510,6 +523,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         cardAirMouse = findViewById(R.id.cardAirMouse)
         tvAirMouseLabel = findViewById(R.id.tvAirMouseLabel)
         switchAirMouse = findViewById(R.id.switchAirMouse)
+        layoutAirMouseTuning = findViewById(R.id.layoutAirMouseTuning)
+        tvSensLabel = findViewById(R.id.tvSensLabel)
+        tvSensValue = findViewById(R.id.tvSensValue)
+        seekAirSensitivity = findViewById(R.id.seekAirSensitivity)
+        tvSmoothLabel = findViewById(R.id.tvSmoothLabel)
+        tvSmoothValue = findViewById(R.id.tvSmoothValue)
+        seekAirDeadzone = findViewById(R.id.seekAirDeadzone)
         touchpadArea = findViewById(R.id.touchpadArea)
 
         keyboardOverlayScrim = findViewById(R.id.keyboardOverlayScrim)
@@ -575,6 +595,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     private fun restorePreferences() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         currentTheme = AppTheme.fromKey(prefs.getString(KEY_APP_THEME, AppTheme.LIGHT.key))
+        airMouseSensitivity = prefs.getFloat(KEY_AIR_SENSITIVITY, 22f).coerceIn(5f, 60f)
+        airMouseDeadzone = prefs.getFloat(KEY_AIR_DEADZONE, 0.08f).coerceIn(0f, 0.30f)
         val legacyProfileKey = prefs.getString(KEY_IR_PROFILE, IrProfile.XIAOMI_36K.key)
         val defaultIrProfile = TvIrPresets.findById(legacyProfileKey)
         currentIrProfile = defaultIrProfile
@@ -1337,6 +1359,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         cardAirMouse.setBackgroundResource(cardRes)
         tvAirMouseLabel.setTextColor(primaryText)
         TextViewCompat.setCompoundDrawableTintList(tvAirMouseLabel, ColorStateList.valueOf(primaryText))
+        tvSensLabel.setTextColor(secondaryText)
+        tvSensValue.setTextColor(primaryText)
+        tvSmoothLabel.setTextColor(secondaryText)
+        tvSmoothValue.setTextColor(primaryText)
         if (!isAirMouseEnabled) {
             switchAirMouse.trackTintList = ColorStateList.valueOf(
                 (if (isLight) "#B8B4AE" else "#52504E").toColorInt()
@@ -2101,8 +2127,42 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     }
 
     private fun updateGyroListenerState() {
+        layoutAirMouseTuning.visibility = if (isAirMouseEnabled) View.VISIBLE else View.GONE
+        seekAirSensitivity.progress = (airMouseSensitivity - 5f).roundToInt().coerceIn(0, 55)
+        tvSensValue.text = airMouseSensitivity.roundToInt().toString()
+        seekAirDeadzone.progress = (airMouseDeadzone * 100f).roundToInt().coerceIn(0, 30)
+        tvSmoothValue.text = "%.2f".format(airMouseDeadzone)
+
+        seekAirSensitivity.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                airMouseSensitivity = (5 + progress).toFloat()
+                tvSensValue.text = airMouseSensitivity.roundToInt().toString()
+            }
+            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putFloat(KEY_AIR_SENSITIVITY, airMouseSensitivity)
+                }
+            }
+        })
+
+        seekAirDeadzone.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                airMouseDeadzone = progress / 100f
+                tvSmoothValue.text = "%.2f".format(airMouseDeadzone)
+            }
+            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putFloat(KEY_AIR_DEADZONE, airMouseDeadzone)
+                }
+            }
+        })
+
         val shouldListen = activeTab == ActiveTab.TOUCHPAD && isAirMouseEnabled && gyroSensor != null
         sensorManager?.unregisterListener(this)
+        filteredOmegaX = 0f
+        filteredOmegaY = 0f
         if (shouldListen) {
             sensorManager?.registerListener(this, gyroSensor, SensorManager.SENSOR_DELAY_GAME)
         }
@@ -2110,16 +2170,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (event?.sensor?.type != Sensor.TYPE_GYROSCOPE || !isAirMouseEnabled) return
-        val omegaX = event.values[0]
-        val omegaY = event.values[1]
-        val deadzone = 0.08f
+        val rawX = event.values[0]
+        val rawY = event.values[1]
+        // Exponential low-pass filter for smooth, jitter-free aiming
+        val alpha = 0.35f
+        filteredOmegaX += alpha * (rawX - filteredOmegaX)
+        filteredOmegaY += alpha * (rawY - filteredOmegaY)
+
+        val omegaX = filteredOmegaX
+        val omegaY = filteredOmegaY
+        val deadzone = airMouseDeadzone
         if (abs(omegaX) < deadzone && abs(omegaY) < deadzone) return
 
         if (currentMode == ControlMode.BT) {
             if (!btController.isConnected()) return
-            val sensitivity = 22f
-            val dx = (-omegaY * sensitivity).roundToInt()
-            val dy = (-omegaX * sensitivity).roundToInt()
+            val dx = (-omegaY * airMouseSensitivity).roundToInt()
+            val dy = (-omegaX * airMouseSensitivity).roundToInt()
             if (dx != 0 || dy != 0) {
                 btController.sendMouseMove(dx, dy)
             }
