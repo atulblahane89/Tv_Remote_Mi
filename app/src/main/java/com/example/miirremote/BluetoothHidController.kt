@@ -518,9 +518,9 @@ class BluetoothHidController(
             return
         }
         val sdp = BluetoothHidDeviceAppSdpSettings(
-            "Mi Control",
-            "Mi TV Wireless Remote & Air Mouse",
-            "Mi Control",
+            "OneRemote",
+            "OneRemote Universal TV & Air Mouse",
+            "OneRemote",
             BluetoothHidDevice.SUBCLASS1_COMBO,
             HID_REPORT_DESCRIPTOR
         )

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.MiControl" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="android:windowBackground">@color/bg_light</item>
+        <item name="android:windowBackground">@color/bg_dark</item>
         <item name="colorPrimary">#1C1B1A</item>
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorSurfaceContainer">@color/surface_container_light</item>

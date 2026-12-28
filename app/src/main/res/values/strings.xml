@@ -19,7 +19,7 @@
     <string name="btn_keyboard">Keyboard</string>
 
     <!-- Native Keyboard Input Bar -->
-    <string name="hint_tv_keyboard">Tap here to type on Mi TV…</string>
+    <string name="hint_tv_keyboard">Tap here to type on your TV…</string>
     <string name="btn_clear">Clear</string>
     <string name="btn_backspace">Backspace</string>
     <string name="btn_send">Send</string>
@@ -82,14 +82,14 @@
     <string name="toast_voice_no_speech">No speech recognized. Hold and speak clearly.</string>
     <string name="toast_voice_sent_fmt">Sent: “%1$s”</string>
 
-    <string name="dialog_bt_title">Pair / Connect Mi TV</string>
-    <string name="dialog_bt_no_bonded">No paired TVs found. Make phone discoverable or open Bluetooth settings to pair your Mi TV.</string>
+    <string name="dialog_bt_title">Pair / Connect TV</string>
+    <string name="dialog_bt_no_bonded">No TVs found yet. Tap Make Discoverable or turn on Bluetooth pairing mode on your TV.</string>
     <string name="dialog_bt_discoverable">Make Discoverable</string>
     <string name="dialog_bt_settings">Bluetooth Settings</string>
     <string name="dialog_bt_disconnect">Disconnect</string>
     <string name="dialog_cancel">Cancel</string>
     <string name="dialog_add_device_title">Add New Device</string>
-    <string name="dialog_add_device_hint">Device name (e.g. Bedroom Mi TV)</string>
+    <string name="dialog_add_device_hint">Device name (e.g. Living Room TV)</string>
     <string name="dialog_add">Add</string>
     <string name="dialog_remove_device_title">Remove Device</string>
     <string name="dialog_remove_device_msg">Remove “%1$s” from saved devices?</string>
