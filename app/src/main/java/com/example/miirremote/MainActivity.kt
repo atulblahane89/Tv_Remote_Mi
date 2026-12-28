@@ -2213,7 +2213,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             RemoteCommand.RIGHT -> btController.sendKeyTap(BluetoothHidController.KEY_RIGHT)
             RemoteCommand.OK -> btController.sendKeyTap(BluetoothHidController.KEY_ENTER)
             RemoteCommand.MENU_LONG_OK -> btController.sendKeyTap(BluetoothHidController.KEY_MENU)
-            RemoteCommand.BACK -> btController.sendConsumerTap(BluetoothHidController.CONSUMER_BACK)
+            RemoteCommand.BACK -> btController.sendKeyTap(BluetoothHidController.KEY_ESCAPE)
             RemoteCommand.HOME -> btController.sendConsumerTap(BluetoothHidController.CONSUMER_HOME)
         }
         if (!sent) {
