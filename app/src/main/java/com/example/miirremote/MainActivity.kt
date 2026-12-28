@@ -2279,55 +2279,218 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     private fun showBluetoothPairingDialog(ignoreConnectedGate: Boolean = false) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
 
-        if (btController.isConnected() && !ignoreConnectedGate) {
-            val name = btController.getConnectedDeviceName() ?: getActiveDevice().name
-            AlertDialog.Builder(this)
-                .setTitle("Bluetooth Device Connected")
-                .setMessage(getString(R.string.status_bt_connected, name) + "\n\nWant to switch to a laptop or pair a new TV?")
-                .setPositiveButton("Switch / Pair New") { _, _ ->
-                    btController.disconnect()
-                    mainHandler.postDelayed({
-                        if (!isFinishing && !isDestroyed) {
-                            showBluetoothPairingDialog(ignoreConnectedGate = true)
-                        }
-                    }, 350L)
-                }
-                .setNeutralButton(R.string.dialog_bt_disconnect) { _, _ -> btController.disconnect() }
-                .setNegativeButton(R.string.dialog_cancel, null)
-                .show()
+        val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+        val adapter = btManager?.adapter
+        if (adapter == null || !adapter.isEnabled) {
+            Toast.makeText(this, "Please turn on Bluetooth first.", Toast.LENGTH_SHORT).show()
             return
         }
 
-        val bonded: List<BluetoothDevice> = btController.getBondedDevices()
-        val builder = AlertDialog.Builder(this).setTitle("Pair / Connect Bluetooth Device")
+        val bondedList: List<BluetoothDevice> = btController.getBondedDevices()
+        val deviceList = mutableListOf<BluetoothDevice>()
+        val labelList = mutableListOf<String>()
+        val seenAddresses = mutableSetOf<String>()
 
-        if (bonded.isNotEmpty()) {
-            val connectedName = btController.getConnectedDeviceName()
-            val labels = bonded.map { dev ->
-                val display = dev.name ?: dev.address
-                if (btController.isConnected() && display == connectedName) "$display (Connected)" else display
-            }.toTypedArray()
-            builder.setItems(labels) { _, which ->
-                if (btController.isConnected()) {
-                    btController.disconnect()
+        val connectedName = if (btController.isConnected()) btController.getConnectedDeviceName() else null
+        for (dev in bondedList) {
+            val addr = dev.address ?: continue
+            if (!seenAddresses.add(addr)) continue
+            val display = dev.name?.takeIf { it.isNotBlank() } ?: addr
+            val tag = if (connectedName != null && (display == connectedName || addr == connectedName)) {
+                " · Connected"
+            } else {
+                " · Paired"
+            }
+            deviceList.add(dev)
+            labelList.add("$display$tag")
+        }
+
+        val density = resources.displayMetrics.density
+        val pad = (density * 16f).roundToInt()
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (density * 8f).roundToInt(), pad, 0)
+        }
+
+        val statusTv = TextView(this).apply {
+            text = if (connectedName != null) {
+                "Connected to $connectedName · Scanning nearby devices…"
+            } else {
+                "Scanning nearby Bluetooth devices…"
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, 0, 0, (density * 8f).roundToInt())
+        }
+
+        val listAdapter = android.widget.ArrayAdapter(
+            this,
+            android.R.layout.simple_list_item_1,
+            labelList
+        )
+        val listView = android.widget.ListView(this).apply {
+            this.adapter = listAdapter
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (density * 260f).roundToInt()
+            )
+        }
+
+        container.addView(statusTv)
+        container.addView(listView)
+
+        var dialogRef: AlertDialog? = null
+        var receiverRegistered = false
+
+        val discoveryReceiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    BluetoothDevice.ACTION_FOUND -> {
+                        val found: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                        }
+                        if (found != null) {
+                            val addr = found.address ?: return
+                            val name = found.name?.takeIf { it.isNotBlank() } ?: return
+                            if (seenAddresses.add(addr)) {
+                                deviceList.add(found)
+                                labelList.add("$name · Nearby")
+                                listAdapter.notifyDataSetChanged()
+                            }
+                        }
+                    }
+
+                    BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                        statusTv.text = if (deviceList.isEmpty()) {
+                            "No devices found. Tap Rescan or Make Discoverable."
+                        } else {
+                            "Found ${deviceList.size} device(s). Tap one to pair/connect."
+                        }
+                    }
                 }
-                btController.connect(bonded[which])
             }
-        } else {
-            builder.setMessage(R.string.dialog_bt_no_bonded)
         }
 
-        builder.setPositiveButton(R.string.dialog_bt_discoverable) { _, _ ->
-            val discoverIntent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
-                putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)
+        fun stopDiscoverySafe() {
+            try {
+                if (adapter.isDiscovering) adapter.cancelDiscovery()
+            } catch (_: SecurityException) {
             }
-            startActivity(discoverIntent)
         }
-        builder.setNeutralButton(R.string.dialog_bt_settings) { _, _ ->
-            startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+
+        fun startDiscoverySafe() {
+            stopDiscoverySafe()
+            statusTv.text = "Scanning nearby Bluetooth devices…"
+            try {
+                val started = adapter.startDiscovery()
+                if (!started) {
+                    statusTv.text = "Could not start scan. Tap Bluetooth Settings."
+                }
+            } catch (_: SecurityException) {
+                statusTv.text = "Grant Bluetooth Scan permission in Settings."
+            }
         }
-        builder.setNegativeButton(R.string.dialog_cancel, null)
-        builder.show()
+
+        listView.setOnItemClickListener { _, _, position, _ ->
+            val target = deviceList.getOrNull(position) ?: return@setOnItemClickListener
+            performHaptic()
+            stopDiscoverySafe()
+            if (btController.isConnected()) {
+                btController.disconnect()
+            }
+            if (target.bondState == BluetoothDevice.BOND_BONDED) {
+                Toast.makeText(this, "Connecting to ${target.name ?: target.address}…", Toast.LENGTH_SHORT).show()
+                mainHandler.postDelayed({ btController.connect(target) }, 250L)
+            } else {
+                Toast.makeText(this, "Pairing with ${target.name ?: target.address}…", Toast.LENGTH_SHORT).show()
+                try {
+                    target.createBond()
+                } catch (_: SecurityException) {
+                    Toast.makeText(this, R.string.toast_bt_permission_denied, Toast.LENGTH_SHORT).show()
+                }
+            }
+            dialogRef?.dismiss()
+        }
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (density * 8f).roundToInt()
+            }
+        }
+        val btnRescan = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            text = "Rescan"
+            isAllCaps = false
+            setOnClickListener {
+                performHaptic()
+                startDiscoverySafe()
+            }
+        }
+        val btnDisconnectNow = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            text = "Disconnect"
+            isAllCaps = false
+            visibility = if (btController.isConnected()) View.VISIBLE else View.GONE
+            setOnClickListener {
+                performHaptic()
+                btController.disconnect()
+                statusTv.text = "Disconnected. Tap a device or Rescan."
+                visibility = View.GONE
+            }
+        }
+        btnRow.addView(btnRescan)
+        btnRow.addView(btnDisconnectNow)
+        container.addView(btnRow)
+
+        val filter = android.content.IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(discoveryReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(discoveryReceiver, filter)
+            }
+            receiverRegistered = true
+        } catch (_: Exception) {
+        }
+
+        dialogRef = AlertDialog.Builder(this)
+            .setTitle("Select Bluetooth Device")
+            .setView(container)
+            .setPositiveButton(R.string.dialog_bt_discoverable) { _, _ ->
+                stopDiscoverySafe()
+                val discoverIntent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
+                    putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)
+                }
+                startActivity(discoverIntent)
+            }
+            .setNeutralButton(R.string.dialog_bt_settings) { _, _ ->
+                stopDiscoverySafe()
+                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .setOnDismissListener {
+                stopDiscoverySafe()
+                if (receiverRegistered) {
+                    try {
+                        unregisterReceiver(discoveryReceiver)
+                    } catch (_: Exception) {
+                    }
+                    receiverRegistered = false
+                }
+            }
+            .show()
+
+        startDiscoverySafe()
     }
 
     override fun onStateChanged(state: BluetoothHidController.ConnectionState, deviceName: String?) {
