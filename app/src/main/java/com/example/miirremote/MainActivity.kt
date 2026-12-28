@@ -2455,24 +2455,25 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             return false
         }
 
-        val bondedList: List<BluetoothDevice> = btController.getBondedDevices()
         val deviceList = mutableListOf<BluetoothDevice>()
         val labelList = mutableListOf<String>()
         val seenAddresses = mutableSetOf<String>()
 
+        // Show only the currently connected device (if any) + live nearby/available devices from discovery
         val connectedName = if (btController.isConnected()) btController.getConnectedDeviceName() else null
-        for (dev in bondedList) {
-            val addr = dev.address ?: continue
-            if (isSelfDevice(dev)) continue
-            if (!seenAddresses.add(addr)) continue
-            val display = dev.name?.takeIf { it.isNotBlank() } ?: addr
-            val tag = if (connectedName != null && (display == connectedName || addr == connectedName)) {
-                " · Connected"
-            } else {
-                " · Saved"
+        if (connectedName != null) {
+            for (dev in btController.getBondedDevices()) {
+                val addr = dev.address ?: continue
+                if (isSelfDevice(dev)) continue
+                val display = dev.name?.takeIf { it.isNotBlank() } ?: addr
+                if (display == connectedName || addr == connectedName) {
+                    if (seenAddresses.add(addr)) {
+                        deviceList.add(dev)
+                        labelList.add("$display · Connected")
+                    }
+                    break
+                }
             }
-            deviceList.add(dev)
-            labelList.add("$display$tag")
         }
 
         val density = resources.displayMetrics.density
@@ -2485,9 +2486,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
 
         val statusTv = TextView(this).apply {
             text = if (connectedName != null) {
-                "Connected to $connectedName · Scanning nearby devices…"
+                "Connected to $connectedName · Scanning available devices…"
             } else {
-                "Scanning nearby Bluetooth devices…"
+                "Scanning available Bluetooth devices…\nLong-press any device to remove."
             }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(0, 0, 0, (density * 8f).roundToInt())
@@ -2591,6 +2592,36 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
                 }
             }
             dialogRef?.dismiss()
+        }
+
+        listView.setOnItemLongClickListener { _, _, position, _ ->
+            val target = deviceList.getOrNull(position) ?: return@setOnItemLongClickListener false
+            performHaptic()
+            val displayName = target.name?.takeIf { it.isNotBlank() } ?: target.address
+            AlertDialog.Builder(this)
+                .setTitle("Remove Device")
+                .setMessage("Remove \"$displayName\" from Bluetooth devices?")
+                .setPositiveButton("Remove") { _, _ ->
+                    if (btController.isConnected() && btController.getConnectedDeviceName() == displayName) {
+                        btController.disconnect()
+                    }
+                    if (target.bondState == BluetoothDevice.BOND_BONDED) {
+                        try {
+                            val removeBondMethod = target.javaClass.getMethod("removeBond")
+                            removeBondMethod.invoke(target)
+                        } catch (_: Exception) {
+                            Toast.makeText(this, "Open BT Settings to unpair $displayName", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    seenAddresses.remove(target.address)
+                    deviceList.removeAt(position)
+                    labelList.removeAt(position)
+                    listAdapter.notifyDataSetChanged()
+                    Toast.makeText(this, "Removed $displayName", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton(R.string.dialog_cancel, null)
+                .show()
+            true
         }
 
         val isLight = currentTheme == AppTheme.LIGHT
