@@ -244,6 +244,32 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     private var btState: BluetoothHidController.ConnectionState =
         BluetoothHidController.ConnectionState.DISCONNECTED
     private var btDeviceName: String? = null
+    private var pendingBondConnectAddress: String? = null
+    private var bondReceiverRegistered: Boolean = false
+    private val bondStateReceiver = object : android.content.BroadcastReceiver() {
+        @SuppressLint("MissingPermission")
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
+            val device: BluetoothDevice = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+            }) ?: return
+            val bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
+            val targetAddr = pendingBondConnectAddress ?: return
+            if (device.address != targetAddr) return
+
+            if (bondState == BluetoothDevice.BOND_BONDED) {
+                pendingBondConnectAddress = null
+                Toast.makeText(this@MainActivity, "Paired! Connecting to ${device.name ?: device.address}…", Toast.LENGTH_SHORT).show()
+                mainHandler.postDelayed({ btController.connect(device) }, 300L)
+            } else if (bondState == BluetoothDevice.BOND_NONE) {
+                pendingBondConnectAddress = null
+                Toast.makeText(this@MainActivity, "Pairing failed or cancelled.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     private var isAirMouseEnabled: Boolean = false
     private var airMouseSensitivity: Float = 22f
     private var airMouseDeadzone: Float = 0.08f
@@ -385,6 +411,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         setupSettingsControls()
         setupBottomNavigation()
         onBackPressedDispatcher.addCallback(this, keyboardBackCallback)
+        registerBondReceiverSafe()
 
         if (currentMode == ControlMode.BT) {
             ensureBtStarted()
@@ -494,6 +521,27 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         speechRecognizer?.destroy()
         speechRecognizer = null
         btController.stop()
+        if (bondReceiverRegistered) {
+            try {
+                unregisterReceiver(bondStateReceiver)
+            } catch (_: Exception) {
+            }
+            bondReceiverRegistered = false
+        }
+    }
+
+    private fun registerBondReceiverSafe() {
+        if (bondReceiverRegistered) return
+        val filter = android.content.IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(bondStateReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(bondStateReceiver, filter)
+            }
+            bondReceiverRegistered = true
+        } catch (_: Exception) {
+        }
     }
 
     private fun initHardware() {
@@ -2392,6 +2440,21 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             return
         }
 
+        val localAddress = try { adapter.address } catch (_: SecurityException) { null }
+        val localName = try { adapter.name } catch (_: SecurityException) { null }
+
+        fun isSelfDevice(dev: BluetoothDevice): Boolean {
+            val addr = dev.address
+            val name = dev.name
+            if (!localAddress.isNullOrBlank() && localAddress != "02:00:00:00:00:00" && addr == localAddress) {
+                return true
+            }
+            if (!localName.isNullOrBlank() && !name.isNullOrBlank() && name.equals(localName, ignoreCase = true)) {
+                return true
+            }
+            return false
+        }
+
         val bondedList: List<BluetoothDevice> = btController.getBondedDevices()
         val deviceList = mutableListOf<BluetoothDevice>()
         val labelList = mutableListOf<String>()
@@ -2400,12 +2463,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         val connectedName = if (btController.isConnected()) btController.getConnectedDeviceName() else null
         for (dev in bondedList) {
             val addr = dev.address ?: continue
+            if (isSelfDevice(dev)) continue
             if (!seenAddresses.add(addr)) continue
             val display = dev.name?.takeIf { it.isNotBlank() } ?: addr
             val tag = if (connectedName != null && (display == connectedName || addr == connectedName)) {
                 " · Connected"
             } else {
-                " · Paired"
+                " · Saved"
             }
             deviceList.add(dev)
             labelList.add("$display$tag")
@@ -2461,6 +2525,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
                         if (found != null) {
                             val addr = found.address ?: return
                             val name = found.name?.takeIf { it.isNotBlank() } ?: return
+                            if (isSelfDevice(found)) return
                             if (seenAddresses.add(addr)) {
                                 deviceList.add(found)
                                 labelList.add("$name · Nearby")
@@ -2511,10 +2576,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
                 Toast.makeText(this, "Connecting to ${target.name ?: target.address}…", Toast.LENGTH_SHORT).show()
                 mainHandler.postDelayed({ btController.connect(target) }, 250L)
             } else {
+                pendingBondConnectAddress = target.address
                 Toast.makeText(this, "Pairing with ${target.name ?: target.address}…", Toast.LENGTH_SHORT).show()
                 try {
-                    target.createBond()
+                    val started = target.createBond()
+                    if (!started) {
+                        pendingBondConnectAddress = null
+                        Toast.makeText(this, "Opening Bluetooth Settings to finish pairing…", Toast.LENGTH_SHORT).show()
+                        startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                    }
                 } catch (_: SecurityException) {
+                    pendingBondConnectAddress = null
                     Toast.makeText(this, R.string.toast_bt_permission_denied, Toast.LENGTH_SHORT).show()
                 }
             }
