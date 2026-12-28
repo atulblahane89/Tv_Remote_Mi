@@ -299,6 +299,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     private lateinit var panelSettings: View
 
     // Remote Header & Voice
+    private lateinit var remoteStatusPill: LinearLayout
     private lateinit var statusDot: View
     private lateinit var tvActiveDeviceName: TextView
     private lateinit var btnPower: ImageButton
@@ -347,6 +348,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     private lateinit var savedDevicesContainer: LinearLayout
     private lateinit var savedDevicesDivider: View
     private lateinit var btnAddDevice: TextView
+    private lateinit var tvAppVersionFooter: TextView
 
     // Bottom Navigation Tabs
     private lateinit var iconTabRemote: ImageView
@@ -563,6 +565,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         panelTouchpad = findViewById(R.id.panelTouchpad)
         panelSettings = findViewById(R.id.panelSettings)
 
+        remoteStatusPill = findViewById(R.id.remoteStatusPill)
         statusDot = findViewById(R.id.statusDot)
         tvActiveDeviceName = findViewById(R.id.tvActiveDeviceName)
         btnPower = findViewById(R.id.btnPower)
@@ -608,6 +611,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         savedDevicesContainer = findViewById(R.id.savedDevicesContainer)
         savedDevicesDivider = findViewById(R.id.savedDevicesDivider)
         btnAddDevice = findViewById(R.id.btnAddDevice)
+        tvAppVersionFooter = findViewById(R.id.tvAppVersionFooter)
 
         iconTabRemote = findViewById(R.id.iconTabRemote)
         labelTabRemote = findViewById(R.id.labelTabRemote)
@@ -1440,7 +1444,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             isAppearanceLightNavigationBars = isLight
         }
 
-        // Remote header (keep circular Power button dark monochrome like the hardware controls)
+        // Remote header (crisp tappable pill + monochrome Power button)
+        val density = resources.displayMetrics.density
+        remoteStatusPill.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = density * 24f
+            setColor(ContextCompat.getColor(this@MainActivity, if (isLight) R.color.surface_light else R.color.surface_dark))
+            setStroke((density * 1f).roundToInt().coerceAtLeast(1), dividerColor)
+        }
         tvActiveDeviceName.setTextColor(primaryText)
 
         // Touchpad card
@@ -1451,6 +1462,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         tvSensValue.setTextColor(primaryText)
         tvSmoothLabel.setTextColor(secondaryText)
         tvSmoothValue.setTextColor(primaryText)
+        val coral = ContextCompat.getColor(this, R.color.power_red)
+        val trackColor = ContextCompat.getColor(this, if (isLight) R.color.text_on_light_primary else R.color.white)
+        seekAirSensitivity.progressTintList = ColorStateList.valueOf(trackColor)
+        seekAirSensitivity.thumbTintList = ColorStateList.valueOf(coral)
+        seekAirDeadzone.progressTintList = ColorStateList.valueOf(trackColor)
+        seekAirDeadzone.thumbTintList = ColorStateList.valueOf(coral)
         if (!isAirMouseEnabled) {
             switchAirMouse.trackTintList = ColorStateList.valueOf(
                 (if (isLight) "#B8B4AE" else "#52504E").toColorInt()
@@ -1472,8 +1489,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         savedDevicesDivider.setBackgroundColor(dividerColor)
         btnAddDevice.setTextColor(primaryText)
         TextViewCompat.setCompoundDrawableTintList(btnAddDevice, ColorStateList.valueOf(primaryText))
+        tvAppVersionFooter.setTextColor(secondaryText)
 
-        val density = resources.displayMetrics.density
         btnPairBluetooth.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = density * 14f
@@ -2192,6 +2209,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         panelTouchpad.visibility = if (tab == ActiveTab.TOUCHPAD) View.VISIBLE else View.GONE
         panelSettings.visibility = if (tab == ActiveTab.SETTINGS) View.VISIBLE else View.GONE
 
+        // Subtle flagship crossfade when switching tabs
+        if (withHaptic) {
+            val activePanel = when (tab) {
+                ActiveTab.REMOTE -> panelRemote
+                ActiveTab.TOUCHPAD -> panelTouchpad
+                ActiveTab.SETTINGS -> panelSettings
+            }
+            activePanel.animate().cancel()
+            activePanel.alpha = 0f
+            activePanel.animate()
+                .alpha(1f)
+                .setDuration(150L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
+
         val isLight = currentTheme == AppTheme.LIGHT
         val activeColor = ContextCompat.getColor(
             this,
@@ -2484,15 +2517,29 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             setPadding(pad, (density * 8f).roundToInt(), pad, 0)
         }
 
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, (density * 8f).roundToInt())
+        }
+        val scanSpinner = android.widget.ProgressBar(this).apply {
+            val size = (density * 16f).roundToInt()
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                marginEnd = (density * 8f).roundToInt()
+            }
+            isIndeterminate = true
+        }
         val statusTv = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             text = if (connectedName != null) {
-                "Connected to $connectedName · Scanning available devices…"
+                "Connected to $connectedName · Scanning…"
             } else {
                 "Scanning available Bluetooth devices…\nLong-press any device to remove."
             }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding(0, 0, 0, (density * 8f).roundToInt())
         }
+        statusRow.addView(scanSpinner)
+        statusRow.addView(statusTv)
 
         val listAdapter = android.widget.ArrayAdapter(
             this,
@@ -2507,7 +2554,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             )
         }
 
-        container.addView(statusTv)
+        container.addView(statusRow)
         container.addView(listView)
 
         var dialogRef: AlertDialog? = null
@@ -2536,10 +2583,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
                     }
 
                     BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                        scanSpinner.visibility = View.GONE
                         statusTv.text = if (deviceList.isEmpty()) {
                             "No devices found. Tap Rescan or Make Discoverable."
                         } else {
-                            "Found ${deviceList.size} device(s). Tap one to pair/connect."
+                            "Found ${deviceList.size} device(s). Tap to pair · Long-press to remove."
                         }
                     }
                 }
@@ -2555,13 +2603,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
 
         fun startDiscoverySafe() {
             stopDiscoverySafe()
-            statusTv.text = "Scanning nearby Bluetooth devices…"
+            scanSpinner.visibility = View.VISIBLE
+            statusTv.text = "Scanning available Bluetooth devices…"
             try {
                 val started = adapter.startDiscovery()
                 if (!started) {
-                    statusTv.text = "Could not start scan. Tap Bluetooth Settings."
+                    scanSpinner.visibility = View.GONE
+                    statusTv.text = "Could not start scan. Tap BT Settings."
                 }
             } catch (_: SecurityException) {
+                scanSpinner.visibility = View.GONE
                 statusTv.text = "Grant Bluetooth Scan permission in Settings."
             }
         }
@@ -2804,7 +2855,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
 
     private fun updateStatusUi() {
         val activeDevice = getActiveDevice()
-        tvActiveDeviceName.text = activeDevice.name
+        tvActiveDeviceName.text = "${activeDevice.name}  ▾"
 
         val dotColor: Int
         val statusText: String
