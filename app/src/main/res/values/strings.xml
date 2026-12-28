@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Mi Control</string>
+    <string name="app_name">OneRemote</string>
 
     <!-- Bottom Tabs -->
     <string name="tab_remote">Remote</string>

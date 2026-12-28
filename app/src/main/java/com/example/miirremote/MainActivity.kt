@@ -381,6 +381,82 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         renderSavedDevices()
         updateStatusUi()
         selectTab(ActiveTab.REMOTE, withHaptic = false)
+        playLaunchSplashAnimation()
+    }
+
+    private fun playLaunchSplashAnimation() {
+        val splash = findViewById<View>(R.id.splashOverlay) ?: return
+        splash.alpha = 1f
+        splash.scaleX = 1f
+        splash.scaleY = 1f
+        splash.visibility = View.VISIBLE
+        mainHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            splash.animate()
+                .alpha(0f)
+                .scaleX(1.04f)
+                .scaleY(1.04f)
+                .setDuration(380L)
+                .setInterpolator(DecelerateInterpolator())
+                .withEndAction {
+                    splash.visibility = View.GONE
+                }
+                .start()
+        }, 900L)
+    }
+
+    private fun pulseStatusDot() {
+        statusDot.animate().cancel()
+        statusDot.scaleX = 1f
+        statusDot.scaleY = 1f
+        statusDot.animate()
+            .scaleX(1.75f)
+            .scaleY(1.75f)
+            .setDuration(85L)
+            .withEndAction {
+                statusDot.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(140L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
+            .start()
+    }
+
+    private fun showQuickTvSwitcherDialog() {
+        val labels = Array(savedDevices.size + 1) { idx ->
+            if (idx < savedDevices.size) {
+                val dev = savedDevices[idx]
+                val tag = if (dev.mode == ControlMode.BT) "BT" else "IR · ${dev.irProfile.brand}"
+                "${dev.name} ($tag)"
+            } else {
+                "Manage TVs in Settings…"
+            }
+        }
+        val activeIdx = savedDevices.indexOfFirst { it.id == activeDeviceId }.coerceAtLeast(-1)
+        AlertDialog.Builder(this)
+            .setTitle("Switch TV")
+            .setSingleChoiceItems(labels, activeIdx) { dialog, which ->
+                dialog.dismiss()
+                if (which < savedDevices.size) {
+                    val chosen = savedDevices[which]
+                    activeDeviceId = chosen.id
+                    currentIrProfile = chosen.irProfile
+                    saveDevicesToPrefs()
+                    if (chosen.mode == ControlMode.IR && !hasIrEmitter) {
+                        Toast.makeText(this, R.string.toast_ir_unavailable, Toast.LENGTH_SHORT).show()
+                    } else {
+                        switchConnectionMode(chosen.mode, save = true)
+                    }
+                    renderSavedDevices()
+                    updateStatusUi()
+                } else {
+                    selectTab(ActiveTab.SETTINGS, withHaptic = false)
+                }
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
     }
 
     override fun onResume() {
@@ -632,7 +708,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     private fun setupRemoteControls() {
         findViewById<View>(R.id.remoteStatusPill).setOnClickListener {
             performHaptic()
-            if (currentMode == ControlMode.BT && !btController.isConnected()) {
+            if (savedDevices.size > 1) {
+                showQuickTvSwitcherDialog()
+            } else if (currentMode == ControlMode.BT && !btController.isConnected()) {
                 handleBluetoothPairClick()
             } else {
                 selectTab(ActiveTab.SETTINGS, withHaptic = false)
@@ -2104,6 +2182,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         val targetFreq = pickIrCarrierFrequency(code.protocol.carrierHz)
         try {
             irManager?.transmit(targetFreq, pattern)
+            pulseStatusDot()
         } catch (e: Exception) {
             Toast.makeText(this, e.message ?: getString(R.string.toast_ir_unavailable), Toast.LENGTH_SHORT).show()
         }
