@@ -286,72 +286,72 @@ object TvIrPresets {
         ),
         TvIrProfile(
             id = "koryo_oem_a",
-            brand = "Koryo / Generic LED",
-            name = "Koryo / OEM LED A (NEC 0x00, Pwr 0x12)",
+            brand = "Universal / Other LED",
+            name = "Universal LED A (NEC 0x00, Pwr 0x12)",
             protocol = IrProtocol.NEC_38K,
             address = 0x00,
             codes = GENERIC_NEC_MAP_A
         ),
         TvIrProfile(
             id = "koryo_oem_b",
-            brand = "Koryo / Generic LED",
-            name = "Koryo / OEM LED B (NEC 0x04, Pwr 0x08)",
+            brand = "Universal / Other LED",
+            name = "Universal LED B (NEC 0x04, Pwr 0x08)",
             protocol = IrProtocol.NEC_38K,
             address = 0x04,
             codes = GENERIC_NEC_MAP_B
         ),
         TvIrProfile(
             id = "koryo_oem_c",
-            brand = "Koryo / Generic LED",
-            name = "Koryo / OEM LED C (NEC 0x00, Pwr 0x45)",
+            brand = "Universal / Other LED",
+            name = "Universal LED C (NEC 0x00, Pwr 0x45)",
             protocol = IrProtocol.NEC_38K,
             address = 0x00,
             codes = GENERIC_NEC_MAP_C
         ),
         TvIrProfile(
             id = "koryo_ext_40bf",
-            brand = "Koryo / Generic LED",
-            name = "OEM 16-bit (NEC 0x40BF, Pwr 0x12)",
+            brand = "Universal / Other LED",
+            name = "Universal 16-bit (NEC 0x40BF, Pwr 0x12)",
             protocol = IrProtocol.NEC_EXT_38K,
             address = 0x40BF,
             codes = GENERIC_NEC_MAP_A
         ),
         TvIrProfile(
             id = "koryo_ext_00ff",
-            brand = "Koryo / Generic LED",
-            name = "OEM 16-bit (NEC 0x00FF, Pwr 0x45)",
+            brand = "Universal / Other LED",
+            name = "Universal 16-bit (NEC 0x00FF, Pwr 0x45)",
             protocol = IrProtocol.NEC_EXT_38K,
             address = 0x00FF,
             codes = GENERIC_NEC_MAP_C
         ),
         TvIrProfile(
             id = "koryo_k32_bf00",
-            brand = "Koryo / Generic LED",
-            name = "Koryo K32 / KLE32 (NEC 0xBF00, Pwr 0x12)",
+            brand = "Universal / Other LED",
+            name = "Universal 16-bit (NEC 0xBF00, Pwr 0x12)",
             protocol = IrProtocol.NEC_EXT_38K,
             address = 0xBF00,
             codes = GENERIC_NEC_MAP_A
         ),
         TvIrProfile(
             id = "koryo_k32_04fb",
-            brand = "Koryo / Generic LED",
-            name = "Koryo K32 / LED32 (NEC 0x04FB, Pwr 0x08)",
+            brand = "Universal / Other LED",
+            name = "Universal 16-bit (NEC 0x04FB, Pwr 0x08)",
             protocol = IrProtocol.NEC_EXT_38K,
             address = 0x04FB,
             codes = GENERIC_NEC_MAP_B
         ),
         TvIrProfile(
             id = "koryo_k32_6e91",
-            brand = "Koryo / Generic LED",
-            name = "Koryo MStar / V56 (NEC 0x6E91, Pwr 0x12)",
+            brand = "Universal / Other LED",
+            name = "Universal MStar / V56 (NEC 0x6E91, Pwr 0x12)",
             protocol = IrProtocol.NEC_EXT_38K,
             address = 0x6E91,
             codes = GENERIC_NEC_MAP_A
         ),
         TvIrProfile(
             id = "koryo_k32_c03f",
-            brand = "Koryo / Generic LED",
-            name = "Koryo Alternate (NEC 0xC03F, Pwr 0x08)",
+            brand = "Universal / Other LED",
+            name = "Universal Alt (NEC 0xC03F, Pwr 0x08)",
             protocol = IrProtocol.NEC_EXT_38K,
             address = 0xC03F,
             codes = GENERIC_NEC_MAP_B
