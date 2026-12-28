@@ -7,7 +7,7 @@
     <string name="tab_settings">Settings</string>
 
     <!-- Remote Screen -->
-    <string name="default_device_name">Living Room Mi TV</string>
+    <string name="default_device_name">Connect to my TV</string>
     <string name="vol_plus">+</string>
     <string name="vol_minus">−</string>
 

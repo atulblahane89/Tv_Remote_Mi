@@ -712,7 +712,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         currentIrProfile = profile
         val idx = savedDevices.indexOfFirst { it.id == activeDeviceId }
         if (idx >= 0) {
-            savedDevices[idx] = savedDevices[idx].copy(irProfile = profile)
+            val existing = savedDevices[idx]
+            val newName = if (isPlaceholderDeviceName(existing.name)) {
+                "${profile.brand} TV"
+            } else {
+                existing.name
+            }
+            savedDevices[idx] = existing.copy(name = newName, mode = ControlMode.IR, irProfile = profile)
         }
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
             putString(KEY_IR_PROFILE, profile.id)
@@ -723,6 +729,39 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         updateStatusUi()
     }
 
+    private fun isPlaceholderDeviceName(name: String): Boolean {
+        val trimmed = name.trim()
+        return trimmed.isEmpty() ||
+            trimmed.equals("Connect to my TV", ignoreCase = true) ||
+            trimmed.equals("Living Room Mi TV", ignoreCase = true)
+    }
+
+    private fun showConnectToMyTvDialog() {
+        val options = arrayOf(
+            "Bluetooth (HID) — Pair / Scan Nearby TV",
+            "Infrared (IR) — Pick Brand / Scan TV",
+            "Manage Saved TVs in Settings…"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Connect to my TV")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> handleBluetoothPairClick()
+                    1 -> {
+                        if (!hasIrEmitter) {
+                            Toast.makeText(this, R.string.toast_ir_unavailable, Toast.LENGTH_SHORT).show()
+                        } else {
+                            switchConnectionMode(ControlMode.IR, save = true)
+                            showIrProfileDialog()
+                        }
+                    }
+                    2 -> selectTab(ActiveTab.SETTINGS, withHaptic = false)
+                }
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
+    }
+
     private fun getActiveDevice(): SavedDevice =
         savedDevices.firstOrNull { it.id == activeDeviceId } ?: savedDevices.first()
 
@@ -730,12 +769,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     private fun setupRemoteControls() {
         findViewById<View>(R.id.remoteStatusPill).setOnClickListener {
             performHaptic()
-            if (savedDevices.size > 1) {
+            val activeName = getActiveDevice().name
+            if (isPlaceholderDeviceName(activeName)) {
+                showConnectToMyTvDialog()
+            } else if (savedDevices.size > 1) {
                 showQuickTvSwitcherDialog()
-            } else if (currentMode == ControlMode.BT && !btController.isConnected()) {
-                handleBluetoothPairClick()
             } else {
-                selectTab(ActiveTab.SETTINGS, withHaptic = false)
+                showConnectToMyTvDialog()
             }
         }
 
@@ -2562,6 +2602,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
     override fun onStateChanged(state: BluetoothHidController.ConnectionState, deviceName: String?) {
         btState = state
         btDeviceName = deviceName
+        if (state == BluetoothHidController.ConnectionState.CONNECTED && !deviceName.isNullOrBlank()) {
+            val idx = savedDevices.indexOfFirst { it.id == activeDeviceId }
+            if (idx >= 0 && isPlaceholderDeviceName(savedDevices[idx].name)) {
+                savedDevices[idx] = savedDevices[idx].copy(
+                    name = deviceName,
+                    mode = ControlMode.BT
+                )
+                saveDevicesToPrefs()
+                renderSavedDevices()
+            }
+        }
         updateStatusUi()
     }
 
