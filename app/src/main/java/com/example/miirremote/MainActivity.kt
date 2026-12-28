@@ -1677,6 +1677,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             isAllCaps = false
         }
 
+        val btnDeepSweep = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (density * 8f).roundToInt()
+            }
+            text = "Deep Sweep (All 256 Cmds for 1 Address)"
+            isAllCaps = false
+        }
+
         var isAutoScanning = false
         val btnAutoScan = AppCompatButton(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -1727,6 +1738,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
             }
         }
 
+        btnDeepSweep.setOnClickListener {
+            performHaptic()
+            stopAutoScan()
+            showDeepSweepAddressPicker()
+        }
+
         btnPrev.setOnClickListener {
             performHaptic()
             stopAutoScan()
@@ -1758,6 +1775,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
         container.addView(navRow)
         container.addView(btnTestVol)
         container.addView(btnAutoScan)
+        container.addView(btnDeepSweep)
         updateUi()
 
         AlertDialog.Builder(this)
@@ -1775,6 +1793,196 @@ class MainActivity : AppCompatActivity(), SensorEventListener, BluetoothHidContr
                 ).show()
             }
             .setNegativeButton(R.string.dialog_cancel) { _, _ -> stopAutoScan() }
+            .show()
+    }
+
+    private data class DeepSweepTarget(
+        val label: String,
+        val protocol: IrCodec.IrProtocol,
+        val address: Int,
+        val maxCmd: Int = 0xFF
+    )
+
+    private fun showDeepSweepAddressPicker() {
+        val targets = listOf(
+            DeepSweepTarget("NEC 0x00 (Koryo / TCL / Micromax)", IrCodec.IrProtocol.NEC_38K, 0x00),
+            DeepSweepTarget("NEC 0x04 (LG / Koryo Alt)", IrCodec.IrProtocol.NEC_38K, 0x04),
+            DeepSweepTarget("NEC 0x08 (Lloyd / Croma)", IrCodec.IrProtocol.NEC_38K, 0x08),
+            DeepSweepTarget("NEC 0x40 (Onida / Panasonic / Koryo)", IrCodec.IrProtocol.NEC_38K, 0x40),
+            DeepSweepTarget("NEC 0xBF (Haier / OEM)", IrCodec.IrProtocol.NEC_38K, 0xBF),
+            DeepSweepTarget("NEC 0x02 (Akai / OEM)", IrCodec.IrProtocol.NEC_38K, 0x02),
+            DeepSweepTarget("NEC 0x80 (OEM)", IrCodec.IrProtocol.NEC_38K, 0x80),
+            DeepSweepTarget("NEC16 0x00FF (Common 32\" LED)", IrCodec.IrProtocol.NEC_EXT_38K, 0x00FF),
+            DeepSweepTarget("NEC16 0x40BF (Common 32\" LED)", IrCodec.IrProtocol.NEC_EXT_38K, 0x40BF),
+            DeepSweepTarget("NEC16 0xBF00 (Koryo K32 / OEM)", IrCodec.IrProtocol.NEC_EXT_38K, 0xBF00),
+            DeepSweepTarget("NEC16 0x04FB (Koryo / OEM)", IrCodec.IrProtocol.NEC_EXT_38K, 0x04FB),
+            DeepSweepTarget("NEC16 0x20DF (LG / OEM)", IrCodec.IrProtocol.NEC_EXT_38K, 0x20DF),
+            DeepSweepTarget("NEC16 0x6E91 (MStar / V56)", IrCodec.IrProtocol.NEC_EXT_38K, 0x6E91),
+            DeepSweepTarget("NEC16 0xC03F (OEM)", IrCodec.IrProtocol.NEC_EXT_38K, 0xC03F),
+            DeepSweepTarget("Samsung32 0x0707", IrCodec.IrProtocol.SAMSUNG_32, 0x0707),
+            DeepSweepTarget("Sony SIRC12 0x01 (128 cmds)", IrCodec.IrProtocol.SONY_SIRC12, 0x01, maxCmd = 0x7F)
+        )
+        val labels = targets.map { it.label }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Deep Sweep — Pick Address")
+            .setItems(labels) { _, which ->
+                showDeepSweepRunnerDialog(targets[which])
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
+    }
+
+    private fun showDeepSweepRunnerDialog(target: DeepSweepTarget) {
+        if (!hasIrEmitter) {
+            Toast.makeText(this, R.string.toast_ir_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        var cmd = 0
+        var isRunning = false
+        val total = target.maxCmd + 1
+        val density = resources.displayMetrics.density
+        val pad = (density * 20f).roundToInt()
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (density * 12f).roundToInt(), pad, (density * 4f).roundToInt())
+        }
+        val hintTv = TextView(this).apply {
+            text = "Keep TV ON and aim phone at TV. Tap ▶ Sweep (400ms). Stop immediately when TV reacts (Power / Mute / Vol bar / Menu), then note or Save the hex code."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        }
+        val statusTv = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setPadding(0, (density * 14f).roundToInt(), 0, (density * 12f).roundToInt())
+        }
+
+        val navRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val btnPrev = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            text = "◀ -1"
+            isAllCaps = false
+        }
+        val btnFire = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f)
+            text = "Send"
+            isAllCaps = false
+        }
+        val btnNext = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            text = "+1 ▶"
+            isAllCaps = false
+        }
+        navRow.addView(btnPrev)
+        navRow.addView(btnFire)
+        navRow.addView(btnNext)
+
+        val btnToggleSweep = AppCompatButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (density * 8f).roundToInt()
+            }
+            text = "▶ Start Deep Sweep"
+            isAllCaps = false
+        }
+
+        fun hexAddr(): String =
+            if (target.protocol == IrCodec.IrProtocol.NEC_EXT_38K || target.protocol == IrCodec.IrProtocol.SAMSUNG_32) {
+                "0x%04X".format(target.address)
+            } else {
+                "0x%02X".format(target.address)
+            }
+
+        fun updateStatus() {
+            statusTv.text = "Addr ${hexAddr()} · Cmd 0x%02X  (%d / %d)".format(cmd, cmd + 1, total)
+        }
+
+        fun fireCurrent() {
+            val repeats = if (target.protocol == IrCodec.IrProtocol.SONY_SIRC12) 3 else 2
+            transmitIrCode(IrCodec.IrCode(target.protocol, target.address, cmd, repeats))
+        }
+
+        lateinit var sweepRunnable: Runnable
+        fun stopSweep() {
+            isRunning = false
+            mainHandler.removeCallbacks(sweepRunnable)
+            btnToggleSweep.text = "▶ Start Deep Sweep"
+        }
+
+        sweepRunnable = Runnable {
+            if (!isRunning) return@Runnable
+            cmd = (cmd + 1) % total
+            updateStatus()
+            fireCurrent()
+            mainHandler.postDelayed(sweepRunnable, 400L)
+        }
+
+        btnPrev.setOnClickListener {
+            performHaptic()
+            stopSweep()
+            cmd = if (cmd > 0) cmd - 1 else target.maxCmd
+            updateStatus()
+            fireCurrent()
+        }
+        btnNext.setOnClickListener {
+            performHaptic()
+            stopSweep()
+            cmd = (cmd + 1) % total
+            updateStatus()
+            fireCurrent()
+        }
+        btnFire.setOnClickListener {
+            performHaptic()
+            stopSweep()
+            fireCurrent()
+        }
+        btnToggleSweep.setOnClickListener {
+            performHaptic()
+            if (isRunning) {
+                stopSweep()
+            } else {
+                isRunning = true
+                btnToggleSweep.text = "⏸ Pause Sweep"
+                fireCurrent()
+                mainHandler.postDelayed(sweepRunnable, 400L)
+            }
+        }
+
+        container.addView(hintTv)
+        container.addView(statusTv)
+        container.addView(navRow)
+        container.addView(btnToggleSweep)
+        updateStatus()
+
+        AlertDialog.Builder(this)
+            .setTitle(target.label)
+            .setView(container)
+            .setOnDismissListener { stopSweep() }
+            .setPositiveButton("Save Cmd as Power") { _, _ ->
+                stopSweep()
+                val updated = currentIrProfile.copy(
+                    id = "custom_${target.protocol.key}_${target.address}_$cmd",
+                    brand = "Custom",
+                    name = "${target.protocol.displayName} ${hexAddr()} · Pwr 0x%02X".format(cmd),
+                    protocol = target.protocol,
+                    address = target.address,
+                    powerAddressOverride = null,
+                    codes = currentIrProfile.codes.toMutableMap().apply {
+                        put(TvIrPresets.TvButton.POWER, cmd)
+                    }
+                )
+                applyProfileToActiveDevice(updated)
+                Toast.makeText(
+                    this,
+                    "Saved ${hexAddr()} / 0x%02X as Power!".format(cmd),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            .setNegativeButton(R.string.dialog_cancel) { _, _ -> stopSweep() }
             .show()
     }
 
